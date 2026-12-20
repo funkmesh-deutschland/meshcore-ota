@@ -88,7 +88,7 @@ Buttons:
 - **Edit** fills the form below the list with the entry. There you change the name and the position. "Pick the position on the map" takes the next click on the map as the position.
 - **Add to my repeaters** does the same for a repeater that reported but is not in your list.
 - **Remove** takes the repeater off the list.
-- **Ask now** sends a query to this repeater without waiting for the next regular one.
+- **Ask now** sends a query to this repeater without waiting for the next regular one. It goes out over the known route, even while update data waits for airtime. The log shows which way it takes.
 
 A repeater can also be entered by hand with the first 8 hex characters of its key. For repeaters in your list the program looks for a route by itself, see [app.md](app.md).
 
@@ -109,7 +109,7 @@ The page "Setup" offers everything the menu of the console offers:
 | Web interface | port, reach and password. They take effect at the next start |
 | Program | looks for a new version and installs it, see [update.md](update.md) |
 
-In the list of repeaters on the overview, "Find route" starts a path discovery through the companion, and "Route by hand" sets the hops to a repeater, for example `76` or `76,77`, or `direct`. "Command" opens the command form for this repeater.
+In the list of repeaters on the overview, "Find route" starts a path discovery through the companion, and "Route by hand" sets the hops to a repeater, for example `76` or `76,77`, or `direct`. The route is stored in `repeaters.json` and used again after a restart; `direct` removes it. "Command" opens the command form for this repeater.
 
 On the map, stations without a position of their own are drawn between their neighbours with a dashed outline and move with the map. A hop of a route is matched to one of your repeaters first when several contacts share the same first byte of the key.
 
