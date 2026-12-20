@@ -539,6 +539,10 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                 peer = bytes(payload[8:12]) if len(payload) >= 12 and payload[2] == 2 else None
                 served = {p.campaign for p in providers if peer and p.target == peer}
                 routed = bool(peer and finder and peer.hex() in finder.routes)
+                if routed and bytes(payload[12:20]) not in served:
+                    for open_one in [p for p in providers if not p.target and p.campaign == bytes(payload[12:20])][:1]:
+                        providers.append(provider_for(open_one.manifest, open_one.blocks, finder.routes[peer.hex()]))
+                        report(companion, providers, False, f"{companion.names.get(peer.hex(), peer.hex())}: asks for the update, answering via {hops_text(finder.routes[peer.hex()]['path'], finder.routes[peer.hex()]['hop_size'])}")
                 for provider in providers:
                     if not provider.target and (routed or provider.campaign in served):
                         continue
