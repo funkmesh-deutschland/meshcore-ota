@@ -7,6 +7,7 @@ CMD_APP_START = 1
 CMD_SEND_TXT_MSG = 2
 CMD_GET_CONTACTS = 4
 CMD_SYNC_NEXT_MESSAGE = 10
+CMD_REBOOT = 19
 CMD_DEVICE_QUERY = 22
 CMD_SEND_RAW_DATA = 25
 CMD_SEND_LOGIN = 26
@@ -215,6 +216,7 @@ class Companion:
         self.ota_heard = 0
         self.ota_passed = 0
         self.recent = {}
+        self.own = {}
 
     async def _wait(self, codes, timeout):
         deadline = time.monotonic() + timeout
@@ -251,6 +253,7 @@ class Companion:
         hops = len(path) // hop_size
         head = ((hop_size - 1) << 6) | hops if hops else 0
         self.pending = [f for f in self.pending if not f or f[0] not in (RESP_OK, RESP_ERR)]
+        self.own[bytes(payload)] = time.monotonic()
         await self.link.write(bytes([CMD_SEND_RAW_DATA, head]) + path + payload)
         reply = await self._wait((RESP_OK, RESP_ERR), 8.0)
         if reply is None:
@@ -345,6 +348,8 @@ class Companion:
         now = time.monotonic()
         if len(self.recent) > 256:
             self.recent = {k: t for k, t in self.recent.items() if now - t < 120.0}
+        if len(self.own) > 256:
+            self.own = {k: t for k, t in self.own.items() if now - t < 120.0}
         for frame in frames:
             if len(frame) > 4 and frame[0] == PUSH_RAW_DATA:
                 if frame[4:6] == OTA_MAGIC:
@@ -354,7 +359,7 @@ class Companion:
             elif len(frame) > 3 and frame[0] == PUSH_LOG_RX:
                 self.air.append(len(frame) - 3)
                 payload = ota_payload(frame[3:])
-                if payload is not None:
+                if payload is not None and now - self.own.get(bytes(payload), -1e9) >= 120.0:
                     self.ota_heard += 1
                     if self._fresh(payload, now):
                         out.append((payload, struct.unpack("b", frame[1:2])[0] / 4.0, struct.unpack("b", frame[2:3])[0]))
@@ -525,6 +530,11 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                         finder.routes.pop(target.hex(), None)
                     finder.refresh(target.hex(), 2.0)
                     report(companion, providers, False, f"Route to {companion.names.get(target.hex(), target.hex())}: " + (f"via {hops_text(path, hop_size)} (by hand)" if path else "direct (by hand)"))
+                elif action == "reboot":
+                    report(companion, providers, False, "Companion: restarting it, the program connects again in about 30 s")
+                    await companion.link.write(bytes([CMD_REBOOT]) + b"reboot")
+                    await asyncio.sleep(1.0)
+                    raise SystemExit("The companion restarts.")
                 elif action == "cli":
                     value["result"] = await remote_command(companion, value)
                     value["done"].set()

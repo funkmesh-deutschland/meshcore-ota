@@ -316,6 +316,10 @@ class Admin:
         self.queue("ask_all")
         return {"ok": True}
 
+    def reboot(self, payload):
+        self.queue("reboot")
+        return {"ok": True}
+
     def cli(self, payload):
         commands = [line.strip() for line in str(payload.get("commands", "")).splitlines() if line.strip()][:8]
         if not commands:
@@ -447,7 +451,7 @@ class Admin:
 
     def handlers(self):
         return {"release": self.release, "versions": self.refresh_versions, "devices": self.devices, "build": self.build, "presets": self.presets,
-                "send_settings": self.send_settings, "add_contacts": self.add_contacts, "discover": self.discover, "route": self.route, "ask_all": self.ask_all,
+                "send_settings": self.send_settings, "add_contacts": self.add_contacts, "discover": self.discover, "route": self.route, "ask_all": self.ask_all, "reboot": self.reboot,
                 "cli": self.cli, "link": self.link, "reconnect": self.reconnect, "scan": self.scan, "key_import": self.key_import, "custom": self.custom,
                 "web_config": self.web_config, "program_check": self.program_check, "program_install": self.program_install,
                 "repeater": self.repeater_save, "remove": self.repeater_remove, "query": self.query}

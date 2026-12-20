@@ -12,6 +12,7 @@ master, slave = pty.openpty()
 sent, logins, commands, failures = [], [], [], 0
 asked = []
 hello = []
+reboots = []
 info = bytes([5, 1, 22, 22]) + bytes(range(32)) + bytes(12) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + b"Testcompanion"
 target_key = bytes([0x77, 0x01, 0x02, 0x03]) + bytes(range(28))
 other_key = bytes([0x55]) * 32
@@ -43,7 +44,9 @@ def device():
                 break
             data = buf[start + 3:start + 3 + size]
             buf = buf[start + 3 + size:]
-            if data[0] == 1:
+            if data[0] == 19:
+                reboots.append(data[1:])
+            elif data[0] == 1:
                 os.write(master, frame(info))
             elif data[0] == 22:
                 os.write(master, frame(bytes([13, 9, 100, 40]) + bytes(4) + b"1 Nov 2026\0\0" + b"T1000"))
@@ -180,6 +183,19 @@ try:
     st = get("/api/state")
     texts = [e["text"] for e in st["log"]]
     check(any("Asking Mast South via aa > bb" in t for t in texts), f"ask now not logged with its route: {texts[:8]}")
+    code, r = post("reboot", {})
+    for _ in range(120):
+        texts = [e["text"] for e in get("/api/state")["log"]]
+        if reboots and any("restarting" in t for t in texts): break
+        time.sleep(0.5)
+    check(code == 200 and reboots == [b"reboot"] and any("restarting" in t for t in texts), f"companion restart not sent: {code} {reboots} {texts[:4]}")
+    for _ in range(20):
+        if not get("/api/state")["link"]["running"]: break
+        time.sleep(0.5)
+    for _ in range(120):
+        st = get("/api/state")
+        if st["companion"] and st["link"]["running"]: break
+        time.sleep(0.5)
     stored = json.load(open(os.path.join(work, "repeaters.json"))).get("55555555", {}).get("route")
     check(stored == "aa,bb", f"manual route not stored: {stored}")
     check(any(t == bytes.fromhex("55555555") and p == bytes.fromhex("aabb") for t, p, _ in mcota.stored_routes(work, [])), "stored route not used at the start")
