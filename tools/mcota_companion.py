@@ -7,6 +7,7 @@ CMD_APP_START = 1
 CMD_SEND_TXT_MSG = 2
 CMD_GET_CONTACTS = 4
 CMD_SYNC_NEXT_MESSAGE = 10
+CMD_RESET_PATH = 13
 CMD_REBOOT = 19
 CMD_DEVICE_QUERY = 22
 CMD_SEND_RAW_DATA = 25
@@ -291,6 +292,7 @@ class Companion:
         sent = await self._wait((RESP_SENT, RESP_ERR), 3.0)
         if sent is None or sent[0] != RESP_SENT:
             return False
+        self.login_flood = sent[1] == 1
         wait = timeout or max(30.0, struct.unpack("<I", sent[6:10])[0] / 1000.0 * 4 + 10.0)
         reply = await self._wait((PUSH_LOGIN_SUCCESS, PUSH_LOGIN_FAIL), wait)
         return reply is not None and reply[0] == PUSH_LOGIN_SUCCESS
@@ -696,7 +698,12 @@ async def remote_command(companion, request):
         return {"error": f"{request['id']} is not among the contacts of the companion"}
     name = companion.names.get(request["id"], request["id"])
     if not await companion.login(key, request["password"]):
-        return {"error": f"Login to {name} failed (password, range or no route)"}
+        if getattr(companion, "login_flood", True):
+            return {"error": f"Login to {name} failed (password or range)"}
+        await companion.link.write(bytes([CMD_RESET_PATH]) + key)
+        await companion._wait((RESP_OK, RESP_ERR), 3.0)
+        if not await companion.login(key, request["password"]):
+            return {"error": f"Login to {name} failed, also by flood (password or range)"}
     replies = []
     for text in request["commands"]:
         reply = await companion.command(key, text)
