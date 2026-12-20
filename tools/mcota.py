@@ -834,6 +834,7 @@ def repeater_actions(home, queue):
 
 def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=None, settings=None, absent=None):
     import asyncio
+    import re
     import time
     from collections import deque
     mcota_companion, link = open_link(args)
@@ -864,6 +865,8 @@ def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=
         for manifest, blocks in packages:
             describe(manifest, blocks)
             print()
+
+    printed = {}
 
     def report(companion, providers, first, note=None):
         if note:
@@ -909,8 +912,12 @@ def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=
                 text += ", next packet " + ("now" if moving["next_s"] < 1.0 else f"in {moving['next_s']:.0f} s")
             parts.append(text)
         air = state["airtime"]
-        print(f"{time.strftime('%H:%M:%S')} airtime {air['now']:g} %, sent {air['sent']} packets ({air['sent_s']:.0f} s airtime), "
-              f"requests {air['requests']}, repeaters: {'; '.join(parts) or 'nobody yet'}", flush=True)
+        line = f"airtime {air['now']:g} %, sent {air['sent']} packets ({air['sent_s']:.0f} s airtime), requests {air['requests']}, repeaters: {'; '.join(parts) or 'nobody yet'}"
+        stable = re.sub(r"next packet (now|in \d+ s)", "", line)
+        if stable == printed.get("line") and time.monotonic() - printed.get("at", 0.0) < 60.0:
+            return
+        printed["line"], printed["at"] = stable, time.monotonic()
+        print(time.strftime("%H:%M:%S"), line, flush=True)
 
     problem = None
     if board is not None:
