@@ -331,6 +331,21 @@ check(dropped == (5000, True) and held == 5000, f"airtime of the computer does n
 check(plain == 5000, "airtime changes although no upper limit is set")
 
 
+def busy_routed():
+    clock = [0.0]
+    budget = Budget(5000, lambda: clock[0], most=10000)
+    sent = 0
+    while clock[0] < 3600.0 and not sent:
+        clock[0] += 30.0
+        budget.heard(1600.0)
+        sent += budget.take(3115.0)
+    return sent, clock[0]
+
+
+sent, after = busy_routed()
+check(sent == 1 and after <= 700.0, f"a packet over one hop never goes out on a busy channel: sent {sent} after {after:.0f} s")
+
+
 def both_queries():
     finder = Finder(bytes.fromhex("a1b2c3d4"), hashlib.sha256(open(os.path.join(fixture, "good.pub"), "rb").read()).digest()[:8],
                     lambda n: 1.0, Budget(50000, lambda: 0.0), now=lambda: 0.0, rng=random.Random(5).random)

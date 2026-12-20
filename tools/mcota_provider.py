@@ -47,6 +47,7 @@ class Budget:
         self.busy_ms = 0.0
         self.heard_ms = 0.0
         self.claimed_at = None
+        self.need = 0.0
 
     def claim(self):
         self.claimed_at = self.now()
@@ -65,7 +66,7 @@ class Budget:
         if self.most > self.base and self.busy_ms * 1e6 >= LOAD_BUSY_PPM * LOAD_WINDOW * 1000.0:
             self._fill()
             self.ppm = self.base
-            self.ms = min(self.ms, 2000.0)
+            self.ms = min(self.ms, max(2000.0, self.need))
             self.window_at = self.now()
             self.busy_ms = 0.0
 
@@ -79,6 +80,8 @@ class Budget:
         self.busy_ms = 0.0
 
     def take(self, cost, spare=False):
+        if cost <= 10000.0:
+            self.need = max(self.need, cost)
         self.adapt()
         self._fill()
         if cost > self.ms or (spare and self.claimed()):
