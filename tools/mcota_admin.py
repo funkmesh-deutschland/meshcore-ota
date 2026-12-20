@@ -327,7 +327,7 @@ class Admin:
         request = {"id": str(payload.get("id", "")).lower(), "password": str(payload.get("password", "")), "commands": commands,
                    "done": threading.Event(), "result": None}
         self.queue("cli", request)
-        if not request["done"].wait(40.0 + 30.0 * len(commands)):
+        if not request["done"].wait(90.0 + 60.0 * len(commands)):
             raise ValueError("No result from the companion in time.")
         if request["result"].get("error"):
             raise ValueError(request["result"]["error"])

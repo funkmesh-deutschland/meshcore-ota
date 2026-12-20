@@ -681,7 +681,7 @@ $("creboot").addEventListener("click", () => act("rbnote", async () => {
 }));
 $("cask").addEventListener("click", () => act("cnote", async () => { await post("ask_all", {}); $("cnote").textContent = "asking"; }));
 $("rgo").addEventListener("click", () => act("rnote", async () => {
-  $("rnote").textContent = "logging in and sending, this can take up to a minute ...";
+  $("rnote").textContent = "logging in and sending, over hops this can take up to two minutes ...";
   $("rout").hidden = true;
   const result = await post("cli", {id: $("rto").value, password: $("rpw").value, commands: $("rcmd").value});
   $("rnote").textContent = "";

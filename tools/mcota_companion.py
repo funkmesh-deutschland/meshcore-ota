@@ -291,7 +291,7 @@ class Companion:
         sent = await self._wait((RESP_SENT, RESP_ERR), 3.0)
         if sent is None or sent[0] != RESP_SENT:
             return False
-        wait = timeout or max(10.0, struct.unpack("<I", sent[6:10])[0] / 1000.0 * 2 + 5.0)
+        wait = timeout or max(30.0, struct.unpack("<I", sent[6:10])[0] / 1000.0 * 4 + 10.0)
         reply = await self._wait((PUSH_LOGIN_SUCCESS, PUSH_LOGIN_FAIL), wait)
         return reply is not None and reply[0] == PUSH_LOGIN_SUCCESS
 
@@ -300,7 +300,7 @@ class Companion:
         sent = await self._wait((RESP_SENT, RESP_ERR), 3.0)
         if sent is None or sent[0] != RESP_SENT:
             return None
-        deadline = time.monotonic() + (timeout or max(15.0, struct.unpack("<I", sent[6:10])[0] / 1000.0 * 2 + 10.0))
+        deadline = time.monotonic() + (timeout or max(30.0, struct.unpack("<I", sent[6:10])[0] / 1000.0 * 4 + 10.0))
         while time.monotonic() < deadline:
             await self.link.write(bytes([CMD_SYNC_NEXT_MESSAGE]))
             frame = await self._wait((RESP_CONTACT_MSG, RESP_CONTACT_MSG_V3, RESP_NO_MORE_MESSAGES), 3.0)
@@ -458,10 +458,15 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
         path, hop_size = fit_route(companion, path, hop_size)
         finder.route(target, path, hop_size)
         report(companion, providers, False, f"Route to {companion.names.get(target.hex(), target.hex())}: via {hops_text(path, hop_size)} (by hand)")
+    def own(key):
+        wanted = mine() if mine else ()
+        return not wanted or key[:4].hex() in wanted
+
     if finder and max_hops > 0:
         for key, contact in repeaters.items():
-            if key[:4] not in fixed:
+            if key[:4] not in fixed and own(key):
                 await learn_route(companion, finder, key, contact, max_hops, report, providers)
+                await asyncio.sleep(0.2)
     last, turn = 0.0, 0
     searched, search_at = {}, time.monotonic() + 20.0
     asked_now = set()
@@ -570,7 +575,7 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                     pending.append((virtual, asyncio.ensure_future(asyncio.to_thread(resolve, virtual, companion.states))))
             heard, companion.heard = companion.heard, []
             for key, kind in heard:
-                if finder and max_hops > 0 and key[:4] not in fixed and (kind == TYPE_REPEATER or key in repeaters):
+                if finder and max_hops > 0 and key[:4] not in fixed and (kind == TYPE_REPEATER or key in repeaters) and own(key):
                     await learn_route(companion, finder, key, repeaters.get(key), max_hops, report, providers)
             found, companion.paths = companion.paths, []
             for prefix, path, hop_size in found:
