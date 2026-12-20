@@ -98,11 +98,21 @@ class BleLink:
             device = await BleakScanner.find_device_by_address(self.address, timeout=12.0)
         if device is None:
             raise SystemExit(f"The companion {self.address} cannot be found over Bluetooth. Is it switched on, nearby and paired with this computer?")
-        self.client = BleakClient(device)
+        self.client = BleakClient(device, timeout=20.0)
+        step = "connect"
         try:
-            await self.client.connect()
-            await self.client.start_notify(NUS_TX, lambda _, data: self.queue.append(bytes(data)))
-        except Exception as error:
+            await asyncio.wait_for(self.client.connect(), 30.0)
+            step = "notify"
+            await asyncio.wait_for(self.client.start_notify(NUS_TX, lambda _, data: self.queue.append(bytes(data))), 20.0)
+        except (Exception, asyncio.TimeoutError) as error:
+            try:
+                await asyncio.wait_for(self.client.disconnect(), 5.0)
+            except (Exception, asyncio.TimeoutError):
+                pass
+            if step == "notify":
+                raise SystemExit(f"The companion {self.address} is connected over Bluetooth but does not let this computer receive its answers "
+                                 f"({error or type(error).__name__}). Usually the pairing no longer matches. Remove it with "
+                                 f"'bluetoothctl remove {self.address}', pair again with the PIN of the companion and do not connect by hand.")
             raise SystemExit(f"The Bluetooth connection to the companion {self.address} could not be established: {error or type(error).__name__}. "
                              "Is it paired with this computer, and is no other app connected to it?")
 
@@ -128,7 +138,10 @@ class BleLink:
 
     async def close(self):
         if self.client:
-            await self.client.disconnect()
+            try:
+                await asyncio.wait_for(self.client.disconnect(), 5.0)
+            except (Exception, asyncio.TimeoutError):
+                pass
 
 
 class Companion:
