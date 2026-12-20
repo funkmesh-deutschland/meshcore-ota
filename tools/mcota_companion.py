@@ -536,7 +536,11 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                     companion.settings = Settings(blob, companion.public_key[:4], airtime, budget, least=offer_min, most=offer_max) if blob else None
                     nudged.clear()
             for payload, snr, rssi in await companion.received():
+                peer = bytes(payload[8:12]) if len(payload) >= 12 and payload[2] == 2 else None
+                served = {p.campaign for p in providers if peer and p.target == peer}
                 for provider in providers:
+                    if not provider.target and provider.campaign in served:
+                        continue
                     provider.receive(payload, snr, rssi)
                 companion.watcher.observe(payload)
                 if companion.settings:
