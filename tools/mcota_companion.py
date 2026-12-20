@@ -44,6 +44,7 @@ RAW_CUSTOM = 0x0F
 OTA_MAGIC = b"L2"
 DROP_WARN = 2
 PATH_UNKNOWN = 0xFF
+LOST = "The Bluetooth connection to the companion {} was lost. Often the MeshCore app on a phone took it over; close the app or switch off Bluetooth on the phone."
 NUS_RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 NUS_TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 
@@ -90,6 +91,7 @@ class BleLink:
         self.address = address
         self.queue = []
         self.client = None
+        self.lost = False
 
     async def open(self):
         from bleak import BleakClient, BleakScanner
@@ -98,7 +100,12 @@ class BleLink:
             device = await BleakScanner.find_device_by_address(self.address, timeout=12.0)
         if device is None:
             raise SystemExit(f"The companion {self.address} cannot be found over Bluetooth. Is it switched on, nearby and paired with this computer?")
-        self.client = BleakClient(device, timeout=20.0)
+        self.lost = False
+
+        def gone(_):
+            self.lost = True
+
+        self.client = BleakClient(device, timeout=20.0, disconnected_callback=gone)
         step = "connect"
         try:
             await asyncio.wait_for(self.client.connect(), 30.0)
@@ -111,10 +118,10 @@ class BleLink:
                 pass
             if step == "notify":
                 raise SystemExit(f"The companion {self.address} is connected over Bluetooth but does not let this computer receive its answers "
-                                 f"({error or type(error).__name__}). Usually the pairing no longer matches. Remove it with "
+                                 f"({str(error) or type(error).__name__}). Usually the pairing no longer matches. Remove it with "
                                  f"'bluetoothctl remove {self.address}', pair again with the PIN of the companion and do not connect by hand.")
-            raise SystemExit(f"The Bluetooth connection to the companion {self.address} could not be established: {error or type(error).__name__}. "
-                             "Is it paired with this computer, and is no other app connected to it?")
+            raise SystemExit(f"The Bluetooth connection to the companion {self.address} could not be established: {str(error) or type(error).__name__}. "
+                             "Is it paired with this computer, and is no other app connected to it, for example the MeshCore app on a phone?")
 
     async def _known(self):
         try:
@@ -130,9 +137,13 @@ class BleLink:
         return None
 
     async def write(self, frame):
+        if self.lost:
+            raise SystemExit(LOST.format(self.address))
         await self.client.write_gatt_char(NUS_RX, frame, response=False)
 
     async def frames(self):
+        if self.lost:
+            raise SystemExit(LOST.format(self.address))
         out, self.queue = self.queue, []
         return out
 
