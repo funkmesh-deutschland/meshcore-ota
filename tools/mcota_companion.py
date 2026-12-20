@@ -7,6 +7,7 @@ CMD_APP_START = 1
 CMD_SEND_TXT_MSG = 2
 CMD_GET_CONTACTS = 4
 CMD_SYNC_NEXT_MESSAGE = 10
+CMD_SET_DEVICE_TIME = 6
 CMD_RESET_PATH = 13
 CMD_REBOOT = 19
 CMD_DEVICE_QUERY = 22
@@ -244,6 +245,8 @@ class Companion:
         self.freq, self.bw = struct.unpack("<II", info[48:56])
         self.sf, self.cr = info[56], info[57]
         self.name = info[58:].decode(errors="replace")
+        await self.link.write(bytes([CMD_SET_DEVICE_TIME]) + struct.pack("<I", int(time.time())))
+        await self._wait((RESP_OK, RESP_ERR), 3.0)
         await self.link.write(bytes([CMD_DEVICE_QUERY, 3]))
         device = await self._wait((RESP_DEVICE_INFO, RESP_ERR), 3.0)
         if device is not None and device[0] == RESP_DEVICE_INFO and len(device) >= 20:
