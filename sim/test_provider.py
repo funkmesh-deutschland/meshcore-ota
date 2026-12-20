@@ -190,6 +190,26 @@ check(order == (3, 1, 3, 3, 1, True), f"offers during a transfer are not limited
 check(quiet[0] >= 499.0 and quiet[1] == 7 and quiet[2] == 0.0, f"time since the last query is not tracked: {quiet}")
 
 
+def invited():
+    clock = [0.0]
+    provider = Provider(manifest, blocks, bytes.fromhex("a1b2c3d4"), lambda n: 1.0, budget_ppm=50000, offer_min=10.0, offer_max=120.0,
+                        now=lambda: clock[0], rng=random.Random(4).random)
+    provider.wants[bytes.fromhex("77010203")] = set(range(provider.pages))
+    clock[0] = provider.offer_at + 1.0
+    provider.poll()
+    clock[0] += 5.0
+    before = provider.poll()
+    provider.invite()
+    clock[0] += 2.0
+    offer = provider.poll()
+    after = provider.poll()
+    return before and before[2], offer and offer[2], after and after[2]
+
+
+kinds = invited()
+check(kinds == (3, 1, 3), f"a repeater that joins during a transfer gets no offer: {kinds}")
+
+
 def data_first():
     clock = [1000.0]
     budget = Budget(50000, lambda: clock[0])

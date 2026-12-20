@@ -245,6 +245,7 @@ class Finder:
         self.pongs = []
         self.asked_at = now()
         self.urgent = False
+        self.answered = None
 
     def route(self, target, path, hop_size):
         target, path = bytes(target[:4]), bytes(path)
@@ -283,6 +284,7 @@ class Finder:
             route["ask_at"] = self.now() + self.most
         fresh = key not in self.seen or any(self.seen[key].get(field) != hello[field] for field in ("hash", "hops", "node", "loader"))
         self.seen[key] = hello
+        self.answered = key
         return hello if fresh else None
 
     def _take(self, packet, hops, urgent=False):
@@ -414,6 +416,11 @@ class Provider:
         self.seeks = 0
         self.last_request = None
         self.peers = {}
+        self.invited = False
+
+    def invite(self):
+        self.invited = True
+        self.offer_at = min(self.offer_at, self.now() + 1.0)
 
     def _packet(self, kind, body):
         packet = MAGIC + bytes([kind, self.sequence & 0xFF]) + body
@@ -502,7 +509,7 @@ class Provider:
         if self.pongs:
             return self._packet(MSG_PONG, self.pongs[0]), ("pong",)
         loading = bool(self.repairs or any(self.wants.values()))
-        if self.now() >= self.offer_at and (not loading or (not self.hops and self.now() - self.offered_at >= self.offer_max)):
+        if self.now() >= self.offer_at and (not loading or self.invited or (not self.hops and self.now() - self.offered_at >= self.offer_max)):
             return self._packet(MSG_OFFER, self.offer_body), ("offer",)
         if not self.repairs:
             page = self._next_page()
@@ -589,6 +596,7 @@ class Provider:
         if what[0] == "pong":
             self.pongs.pop(0)
         elif what[0] == "offer":
+            self.invited = False
             self.offered_at = self.now()
             self.interval = min(self.offer_max, self.interval * 2)
             self.offer_at = self.now() + self.interval * (0.5 + 0.5 * self.rng())

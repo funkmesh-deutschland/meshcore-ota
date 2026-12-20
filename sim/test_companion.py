@@ -161,6 +161,11 @@ def web_checked():
         return False
     base = f"http://127.0.0.1:{web_port}"
     auth = {"Authorization": "Basic " + base64.b64encode(b"user:open sesame").decode()}
+    if "asked" in web:
+        log = [e["text"] for e in json.load(urllib.request.urlopen(urllib.request.Request(base + "/api/state", headers=auth), timeout=3))["log"]]
+        web["asking"] = any(t.startswith("Asking Mast North via") for t in log)
+        web["again"] = sum(1 for t in log if t.startswith("Mast North: gets")) >= 2
+        return web["again"] or time.monotonic() - web["asked"] > 60.0
     try:
         try:
             urllib.request.urlopen(base + "/api/state", timeout=3)
@@ -177,6 +182,9 @@ def web_checked():
         except urllib.error.HTTPError as error:
             web["refused"] = error.code == 400
         web["file"] = json.load(open(os.path.join(work, "repeaters.json")))
+        urllib.request.urlopen(urllib.request.Request(base + "/api/query", data=b'{"id": "77010203"}', headers=dict(auth, **{"Content-Type": "application/json"})), timeout=3)
+        web["asked"] = time.monotonic()
+        return False
     except Exception as error:
         web["error"] = repr(error)
     return True
@@ -193,6 +201,7 @@ if "state" in web:
     check(any(l["kind"] == "data" and l["to"] == "77010203" for l in state["links"]) and any(l["kind"] == "route" for l in state["links"]), "web state lacks the links")
     check(state["packages"] and state["packages"][0]["to"] == "v1.0.1+1-test", "web state lacks the offered update")
     check(b"MeshCore" in web.get("page", b""), "the page is not served")
+    check(web.get("asking") and web.get("again"), f"ask now is not logged with its route or the answer is not judged again: {web.get('asking')} {web.get('again')}")
     check(web.get("saved") == {"ok": True} and web.get("file", {}).get("99887766", {}).get("lat") == 51.5 and web.get("refused"), "a repeater cannot be added through the web interface")
 kinds = [p[2] for _, _, p in sent if p[:2] == b"L2"]
 check(7 in kinds, "query for repeaters was not sent")

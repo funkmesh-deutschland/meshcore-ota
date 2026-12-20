@@ -366,6 +366,7 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                 await learn_route(companion, finder, key, contact, max_hops, report, providers)
     last, turn = 0.0, 0
     searched, search_at = {}, time.monotonic() + 20.0
+    asked_now = set()
     try:
         while True:
             now = time.monotonic()
@@ -383,6 +384,11 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                 if companion.settings:
                     companion.settings.receive(payload)
                 hello = finder.receive(payload, snr, rssi) if finder else None
+                if hello is None and finder and finder.answered in asked_now:
+                    hello = finder.seen[finder.answered]
+                if hello is not None:
+                    asked_now.discard(hello["id"])
+                    finder.answered = None
                 if hello and resolve:
                     hello["name"] = companion.names.get(hello["id"], "")
                     companion.states[hello["id"]] = "checking"
@@ -394,6 +400,7 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
             for action, value in actions:
                 if action == "query" and finder:
                     route = finder.refresh(value, 2.0)
+                    asked_now.add(value)
                     report(companion, providers, False, f"Asking {companion.names.get(value, value)} " + (f"via {hops_text(route['path'], route['hop_size'])}" if route else "directly, no route known"))
                 elif action == "ask_all" and finder:
                     finder.ask_again(3.0)
@@ -515,14 +522,18 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                         if all(p.manifest != manifest or p.target != route["target"] for p in providers):
                             providers.append(provider_for(manifest, blocks, route))
                             providers[-1].offer_at = time.monotonic() + 1.0
+                        else:
+                            for known in providers:
+                                if known.manifest == manifest and known.target == route["target"] and hello.get("node") != NODE_FETCHING:
+                                    known.invite()
                         text += f", via {hops_text(route['path'], route['hop_size'])}"
                     elif all(p.manifest != manifest or p.target for p in providers):
                         providers.append(provider_for(manifest, blocks))
                         providers[-1].offer_at = time.monotonic() + 1.0
                     else:
                         for known in providers:
-                            if known.manifest == manifest and not known.target:
-                                known.offer_at = min(known.offer_at, time.monotonic() + 1.0)
+                            if known.manifest == manifest and not known.target and hello.get("node") != NODE_FETCHING:
+                                known.invite()
                     report(companion, providers, False, f"{name}: {text}")
             sent = False
             if finder and finder.pongs:
