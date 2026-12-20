@@ -1,4 +1,5 @@
 import asyncio
+import os
 import struct
 import time
 
@@ -155,8 +156,38 @@ class BleLink:
                 pass
 
 
+class Traced:
+    def __init__(self, link, path):
+        self.inner, self.path = link, path
+
+    def note(self, way, frame):
+        if way == ">" and frame[:1] == bytes([CMD_SEND_LOGIN]):
+            frame = bytes(frame[:33])
+        with open(self.path, "a", encoding="ascii") as fh:
+            fh.write(f"{time.strftime('%H:%M:%S')}.{int(time.time() * 1000) % 1000:03d} {way} {len(frame):3d} {bytes(frame).hex()}\n")
+
+    async def open(self):
+        return await self.inner.open()
+
+    async def write(self, frame):
+        self.note(">", frame)
+        await self.inner.write(frame)
+
+    async def frames(self):
+        out = await self.inner.frames()
+        for frame in out:
+            self.note("<", frame)
+        return out
+
+    async def close(self):
+        return await self.inner.close()
+
+
 class Companion:
     def __init__(self, link):
+        trace = os.environ.get("MCOTA_TRACE")
+        if trace and not isinstance(link, Traced):
+            link = Traced(link, trace)
         self.link = link
         self.pending = []
         self.public_key = b""

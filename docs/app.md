@@ -332,6 +332,14 @@ OK fw=v1.17.1+2 loading v1.18.0+2 40/93 w=40 old=0 id=0011223344556677 loader=id
 | `FLASH-BLOCKED` | a write access was rejected. Appears directly after `OK` |
 | `PAUSED` | nRF52840: Bluetooth is active, MeshCore-OTA rests until the next restart. Appears directly after `OK` |
 
+## Recording the companion traffic
+
+With the environment variable `MCOTA_TRACE` set to a file name, the program writes every frame it sends to the companion and every frame it receives into that file, with time, direction and hex content. The password of a login is left out. This helps when a companion behaves oddly:
+
+```
+MCOTA_TRACE=trace.txt meshcore-ota web
+```
+
 ## Limitations
 
 - A package only fits one device type and exactly one source firmware.
