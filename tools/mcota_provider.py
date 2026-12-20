@@ -20,7 +20,8 @@ ROUTE_TRIES = 3
 KEY_GAP = 45.0
 
 
-def lora_airtime_ms(length, sf, bw_hz, cr, preamble=16):
+def lora_airtime_ms(length, sf, bw_hz, cr, preamble=None):
+    preamble = preamble if preamble is not None else 32 if sf <= 8 else 16
     symbol = (1 << sf) / bw_hz * 1000.0
     low_rate = 1 if symbol > 16.0 else 0
     payload = 8 + max(math.ceil((8 * length - 4 * sf + 28 + 16) / (4 * (sf - 2 * low_rate))) * cr, 0)

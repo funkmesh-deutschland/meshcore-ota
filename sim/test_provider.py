@@ -391,7 +391,7 @@ check(replies[:1] == [["V", "2", "ccddaabb"]], f"targeted query after a general 
 found, back, asked, seconds = ask(bytes.fromhex("deadbeef"), bytes.fromhex("aabbccdd"), first=1e9)
 check(found is None and not back and len(asked) > 0, "repeater answered a query addressed to another one")
 
-check(abs(lora_airtime_ms(170, 8, 62500, 8) - 1575) < 60, f"airtime calculated wrongly: {lora_airtime_ms(170, 8, 62500, 8):.0f} ms")
+check(abs(lora_airtime_ms(170, 8, 62500, 8) - 1590) < 5 and abs(lora_airtime_ms(170, 10, 250000, 5) - 833) < 5, f"airtime calculated wrongly: {lora_airtime_ms(170, 8, 62500, 8):.0f} ms")
 def urgent_query():
     clock = [100.0]
     budget = Budget(5000, lambda: clock[0])
