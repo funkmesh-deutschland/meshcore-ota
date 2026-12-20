@@ -305,8 +305,11 @@ class Admin:
             if len(target) != 4:
                 raise ValueError("The ID needs 8 hex characters.")
             self.queue("route", (target, b"", 1))
+            self.main.save_route(self.home, target.hex(), "")
         else:
-            self.queue("route", self.main.parse_routes([f"{ident}={hops}"], 2)[0])
+            route = self.main.parse_routes([f"{ident}={hops}"], 2)[0]
+            self.queue("route", route)
+            self.main.save_route(self.home, route[0].hex(), ",".join(route[1][i:i + route[2]].hex() for i in range(0, len(route[1]), route[2])))
         return {"ok": True}
 
     def ask_all(self, payload):

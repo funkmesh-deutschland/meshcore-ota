@@ -794,6 +794,31 @@ def parse_routes(texts, max_hops):
     return routes
 
 
+def stored_routes(home, routes):
+    given = {target for target, _, _ in routes}
+    for ident, entry in load_repeaters(home).items():
+        hops = entry.get("route")
+        if not hops:
+            continue
+        try:
+            stored = parse_routes([f"{ident}={hops}"], 3)[0]
+        except SystemExit:
+            continue
+        if stored[0] not in given:
+            routes.append(stored)
+    return routes
+
+
+def save_route(home, ident, hops):
+    data = load_repeaters(home)
+    entry = data.setdefault(ident, {"name": "", "firmware": "", "seen": 0})
+    if hops:
+        entry["route"] = hops
+    else:
+        entry.pop("route", None)
+    save_repeaters(home, data)
+
+
 def cmd_serve(args):
     packages = [read_package(path) for path in args.package]
     keys = {manifest[116:124] for manifest, _ in packages}
@@ -933,7 +958,7 @@ def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=
         board.live.start()
     try:
         asyncio.run(mcota_companion.serve(link, packages, ppm, offers[0], offers[1], report, 1.0 if board is not None or web else 5.0, key_id, resolve, args.hops,
-                                          parse_routes(args.route, args.hops), mine, most, settings, absent))
+                                          stored_routes(home, parse_routes(args.route, args.hops)), mine, most, settings, absent))
     except KeyboardInterrupt:
         problem = "Stopped."
     except SystemExit as error:

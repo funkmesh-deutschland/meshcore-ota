@@ -393,7 +393,8 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
             actions, companion.actions = companion.actions, []
             for action, value in actions:
                 if action == "query" and finder:
-                    finder.refresh(value, 2.0)
+                    route = finder.refresh(value, 2.0)
+                    report(companion, providers, False, f"Asking {companion.names.get(value, value)} " + (f"via {hops_text(route['path'], route['hop_size'])}" if route else "directly, no route known"))
                 elif action == "ask_all" and finder:
                     finder.ask_again(3.0)
                 elif action == "settings":
@@ -448,7 +449,7 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                     due = hello["at"] + offer_min * STATUS_GAPS
                 if due is not None and hello.get("route") and finder.now() >= due and now - refreshed.get(ident, -1e9) >= offer_min * 2:
                     refreshed[ident] = now
-                    finder.refresh(ident, 2.0)
+                    finder.refresh(ident, 2.0, False)
             if absent and resolve and finder and now - started >= ABSENT_AFTER:
                 for ident, virtual in absent().items():
                     if ident in finder.seen or ident in companion.absent:
@@ -530,7 +531,7 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                     if not await companion.send_raw(*answer):
                         report(companion, providers, False, f"Companion: {companion.last_error}")
                     sent = True
-            if not sent and finder and any(p.busy() for p in providers) and finder.quiet() >= offer_max:
+            if not sent and finder and any(p.busy() for p in providers) and (finder.quiet() >= offer_max or finder.due()):
                 asked = finder.poll()
                 if asked is not None:
                     if not await companion.send_raw(*asked):

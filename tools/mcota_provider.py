@@ -243,6 +243,7 @@ class Finder:
         self.routes = {}
         self.pongs = []
         self.asked_at = now()
+        self.urgent = False
 
     def route(self, target, path, hop_size):
         target, path = bytes(target[:4]), bytes(path)
@@ -283,9 +284,9 @@ class Finder:
         self.seen[key] = hello
         return hello if fresh else None
 
-    def _take(self, packet, hops):
+    def _take(self, packet, hops, urgent=False):
         cost = self.airtime_ms(len(packet) + 2 + hops * 3) * (hops + 1)
-        if not self.budget.take(cost, packet[2] == MSG_QUERY and self.quiet() < self.most):
+        if not self.budget.take(cost, packet[2] == MSG_QUERY and self.quiet() < self.most and not urgent):
             return False
         if packet[2] == MSG_QUERY:
             self.asked_at = self.now()
@@ -296,6 +297,10 @@ class Finder:
 
     def quiet(self):
         return self.now() - self.asked_at
+
+    def due(self):
+        now = self.now()
+        return (self.urgent and now >= self.ask_at) or any(r.get("urgent") and now >= r["ask_at"] for r in self.routes.values())
 
     def poll(self):
         now = self.now()
@@ -311,8 +316,9 @@ class Finder:
             back = b"".join(reversed([route["path"][i:i + route["hop_size"]] for i in range(0, len(route["path"]), route["hop_size"])]))
             packet = (MAGIC + bytes([MSG_QUERY, self.sequence & 0xFF]) + self.self_id + self.key_ids[route.get("turn", 0) % len(self.key_ids)]
                       + route["target"] + bytes([route["hop_size"], route["hops"]]) + back)
-            if not self._take(packet, route["hops"]):
+            if not self._take(packet, route["hops"], route.get("urgent", False)):
                 return None
+            route["urgent"] = False
             route["turn"] = (route.get("turn", 0) + 1) % len(self.key_ids)
             if route["turn"]:
                 route["ask_at"] = now + KEY_GAP
@@ -324,8 +330,9 @@ class Finder:
         if now < self.ask_at:
             return None
         packet = MAGIC + bytes([MSG_QUERY, self.sequence & 0xFF]) + self.self_id + self.key_ids[self.key_turn % len(self.key_ids)]
-        if not self._take(packet, 0):
+        if not self._take(packet, 0, self.urgent):
             return None
+        self.urgent = False
         self.key_turn = (self.key_turn + 1) % len(self.key_ids)
         if self.key_turn:
             self.ask_at = now + KEY_GAP
@@ -334,13 +341,16 @@ class Finder:
         self.ask_at = now + self.interval * (0.5 + 0.5 * self.rng())
         return packet, b"", 1
 
-    def refresh(self, key, within=5.0):
+    def refresh(self, key, within=5.0, urgent=True):
         route = self.routes.get(key)
         if route:
             route["tries"] = 0
+            route["urgent"] = route.get("urgent", False) or urgent
             route["ask_at"] = min(route["ask_at"], self.now() + within)
         else:
+            self.urgent = self.urgent or urgent
             self.ask_at = min(self.ask_at, self.now() + within)
+        return route
 
     def ask_again(self, within=5.0):
         self.interval = max(30.0, self.interval / 4)

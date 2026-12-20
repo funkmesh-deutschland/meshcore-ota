@@ -392,5 +392,26 @@ found, back, asked, seconds = ask(bytes.fromhex("deadbeef"), bytes.fromhex("aabb
 check(found is None and not back and len(asked) > 0, "repeater answered a query addressed to another one")
 
 check(abs(lora_airtime_ms(170, 8, 62500, 8) - 1575) < 60, f"airtime calculated wrongly: {lora_airtime_ms(170, 8, 62500, 8):.0f} ms")
+def urgent_query():
+    clock = [100.0]
+    budget = Budget(5000, lambda: clock[0])
+    finder = Finder(bytes.fromhex("a1b2c3d4"), bytes(8), lambda n: 200.0, budget, first=1e9, now=lambda: clock[0], rng=random.Random(5).random)
+    finder.route(bytes.fromhex("a1c5cb4f"), bytes([0x76]), 1)
+    finder.routes["a1c5cb4f"]["ask_at"] = 1e9
+    budget.claim()
+    plain = finder.poll()
+    finder.refresh("a1c5cb4f", 0.0, False)
+    automatic = finder.poll()
+    finder.routes["a1c5cb4f"]["ask_at"] = 1e9
+    route = finder.refresh("a1c5cb4f", 0.0)
+    due = finder.due()
+    budget.claim()
+    asked = finder.poll()
+    return plain, automatic, route is not None, due, asked, finder.due()
+
+
+plain, automatic, known, due, asked, after = urgent_query()
+check(plain is None and automatic is None, "a query pushes ahead of waiting update data")
+check(known and due and asked is not None and asked[1] == bytes([0x76]) and not after, f"ask now does not go out over the route while update data waits: {asked}")
 print(f"Provider test: {failures} errors")
 sys.exit(1 if failures else 0)

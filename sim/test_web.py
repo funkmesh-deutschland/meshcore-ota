@@ -112,6 +112,8 @@ def mcota_kinds(routed=None):
 threading.Thread(target=device, daemon=True).start()
 port = os.ttyname(slave)
 import hashlib, shutil, socket, tempfile, json, base64, urllib.request, urllib.error
+sys.path.insert(0, tools)
+import mcota
 work = tempfile.mkdtemp(prefix="mcota-web-")
 run(["--dir", work, "init"])
 os.makedirs(os.path.join(work, "firmware"), exist_ok=True)
@@ -171,9 +173,16 @@ try:
     check(code == 200, f"discover failed {r}")
     code, r = post("ask_all", {})
     check(code == 200, "ask all")
-    time.sleep(8)
+    time.sleep(4)
+    code, r = post("query", {"id": "55555555"})
+    check(code == 200, "ask now")
+    time.sleep(4)
     st = get("/api/state")
     texts = [e["text"] for e in st["log"]]
+    check(any("Asking Mast South via aa > bb" in t for t in texts), f"ask now not logged with its route: {texts[:8]}")
+    stored = json.load(open(os.path.join(work, "repeaters.json"))).get("55555555", {}).get("route")
+    check(stored == "aa,bb", f"manual route not stored: {stored}")
+    check(any(t == bytes.fromhex("55555555") and p == bytes.fromhex("aabb") for t, p, _ in mcota.stored_routes(work, [])), "stored route not used at the start")
     check(any("Route to Mast South: via aa > bb (by hand)" in t for t in texts), f"manual route not logged: {texts[:8]}")
     check(any("Path discovery" in t or "Discovering" in t for t in texts), f"discover not logged: {texts[:8]}")
     body = urllib.request.urlopen(base + "/files/install/Xiao_nrf52_repeater-v1.18.0+1-mcota.zip", timeout=5).read()
