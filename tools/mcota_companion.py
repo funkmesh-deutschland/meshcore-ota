@@ -538,8 +538,9 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
             for payload, snr, rssi in await companion.received():
                 peer = bytes(payload[8:12]) if len(payload) >= 12 and payload[2] == 2 else None
                 served = {p.campaign for p in providers if peer and p.target == peer}
+                routed = bool(peer and finder and peer.hex() in finder.routes)
                 for provider in providers:
-                    if not provider.target and provider.campaign in served:
+                    if not provider.target and (routed or provider.campaign in served):
                         continue
                     provider.receive(payload, snr, rssi)
                 companion.watcher.observe(payload)
