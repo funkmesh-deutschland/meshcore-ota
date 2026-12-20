@@ -16,6 +16,8 @@ info = bytes([5, 1, 22, 22]) + bytes(range(32)) + bytes(12) + struct.pack("<II",
 target_key = bytes([0x77, 0x01, 0x02, 0x03]) + bytes(range(28))
 other_key = bytes([0x55]) * 32
 waiting = []
+only_log = []
+counter = []
 
 
 def frame(data):
@@ -24,6 +26,14 @@ def frame(data):
 
 def contact(key, kind, path_len, path, name):
     return bytes([3]) + key + bytes([kind, 0, path_len]) + path.ljust(64, b"\0") + name.ljust(32, b"\0") + bytes(16)
+
+
+def deliver(payload):
+    counter.append(1)
+    payload = payload[:3] + bytes([len(counter) & 0xFF]) + payload[4:]
+    os.write(master, frame(bytes([0x88, 40, 0xC4, 0x3E, 0x00]) + payload))
+    if not only_log:
+        os.write(master, frame(bytes([0x84, 40, 0xC4, 0xFF]) + payload))
 
 
 def device():
@@ -78,12 +88,12 @@ def device():
                 sent.append((data[1], data[2:2 + hops * width], payload))
                 os.write(master, frame(bytes([0])))
                 if payload[:3] == b"L2\x07" and hello:
-                    os.write(master, frame(bytes([0x84, 40, 0xC4, 0xFF]) + hello[0]))
+                    deliver(hello[0])
                 if payload[:3] == b"L2\x01" and not asked:
                     asked.append(1)
                     body = payload[4:]
                     request = b"L2\x02\x00" + body[0:4] + b"\x77\x01\x02\x03" + body[4:12] + bytes([0]) + struct.pack("<I", 0xFFFFFFFF)
-                    os.write(master, frame(bytes([0x84, 40, 0xC4, 0xFF]) + request))
+                    deliver(request)
 
 
 def check(ok, text):
@@ -211,6 +221,16 @@ check("gets v1.0.1+1-test" in out, "reported repeater is not matched to the upda
 check(any(path and p[2] == 3 for _, path, p in sent), "no data sent over the route")
 check(all(2 + len(path) + len(p) <= 176 for _, path, p in sent), "packet with route too long for the companion")
 if failures:
+    print(out[-900:])
+before = failures
+sent.clear()
+asked.clear()
+only_log.append(1)
+out = run(["--dir", work, "update", "--serial", port, "--test", "--offline", "--plain"], lambda: 3 in mcota_kinds(True), 200.0)
+only_log.clear()
+check(3 in mcota_kinds(True), "update packets that the companion only reports in its receive log are not used")
+check("passed on only" in out, "a companion that drops packets is not reported")
+if failures > before:
     print(out[-900:])
 hello[:] = []
 shutil.rmtree(work, ignore_errors=True)

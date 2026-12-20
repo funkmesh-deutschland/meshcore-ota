@@ -119,7 +119,8 @@ def snapshot(companion, providers, old_versions, saved, log, ppm, test, started,
     me = companion.public_key[:4].hex()
     finder, budget = companion.finder, companion.budget
     out["companion"] = {"id": me, "name": companion.name, "lat": companion.lat, "lon": companion.lon, "power": companion.tx_power, "firmware": companion.firmware,
-                        "radio": f"{companion.freq / 1000:.3f} MHz · {companion.bw / 1000:g} kHz · SF{companion.sf} · CR 4/{companion.cr}"}
+                        "radio": f"{companion.freq / 1000:.3f} MHz · {companion.bw / 1000:g} kHz · SF{companion.sf} · CR 4/{companion.cr}",
+                        "ota_heard": getattr(companion, "ota_heard", 0), "ota_passed": getattr(companion, "ota_passed", 0)}
     sent = sum(p.sent for p in providers) + (finder.sent if finder else 0) + (companion.settings.sent if companion.settings else 0)
     sent_ms = sum(p.sent_ms for p in providers) + (finder.sent_ms if finder else 0) + (companion.settings.sent_ms if companion.settings else 0)
     elapsed = max(time.monotonic() - started, 1.0)

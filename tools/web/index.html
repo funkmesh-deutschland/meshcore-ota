@@ -266,7 +266,7 @@ function renderTop() {
   const c = state.companion, a = state.airtime;
   $("version").textContent = state.version || "";
   $("companion").innerHTML = c ? `<dt>Name</dt><dd class="name">${esc(c.name)}</dd><dt>ID</dt><dd class="id">${esc(c.id)}</dd><dt>Radio</dt><dd>${esc(c.radio)}</dd>
-    <dt>Power</dt><dd>${c.power} dBm</dd><dt>Firmware</dt><dd>${esc(c.firmware)}</dd>
+    <dt>Power</dt><dd>${c.power} dBm</dd><dt>Firmware</dt><dd>${esc(c.firmware)}</dd>${c.ota_heard ? `<dt>Update packets</dt><dd>${c.ota_heard} received, ${c.ota_passed} passed on${c.ota_heard - c.ota_passed >= 2 ? ' <span class="warn">the companion drops packets, restart it</span>' : ''}</dd>` : ''}
     <dt>Settings</dt><dd>${state.settings ? `revision ${state.settings.revision}, ${state.settings.bytes} bytes in ${state.settings.packets} packets` : "no presets to send"}</dd>`
     : `<dt>Connection</dt><dd class="warn">connecting to the companion ...</dd>`;
   if (!a) { $("airtime").innerHTML = ""; return; }

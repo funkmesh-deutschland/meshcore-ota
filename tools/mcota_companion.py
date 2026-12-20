@@ -40,6 +40,9 @@ MAX_HOPS = 2
 WIDE_HOPS_VERSION = 14
 TYPE_REPEATER = 2
 TXT_CLI = 1
+RAW_CUSTOM = 0x0F
+OTA_MAGIC = b"L2"
+DROP_WARN = 2
 PATH_UNKNOWN = 0xFF
 NUS_RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 NUS_TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
@@ -154,6 +157,9 @@ class Companion:
         self.settings = None
         self.actions = []
         self.absent = {}
+        self.ota_heard = 0
+        self.ota_passed = 0
+        self.recent = {}
 
     async def _wait(self, codes, timeout):
         deadline = time.monotonic() + timeout
@@ -271,14 +277,32 @@ class Companion:
             self.last_error = f"error {reply[1] if len(reply) > 1 else 0}"
         return reply is not None and reply[0] == RESP_SENT
 
+    def _fresh(self, payload, now):
+        key = bytes(payload)
+        if now - self.recent.get(key, -1e9) < 120.0:
+            return False
+        self.recent[key] = now
+        return True
+
     async def received(self):
         frames, self.pending = self.pending + await self.link.frames(), []
         out = []
+        now = time.monotonic()
+        if len(self.recent) > 256:
+            self.recent = {k: t for k, t in self.recent.items() if now - t < 120.0}
         for frame in frames:
             if len(frame) > 4 and frame[0] == PUSH_RAW_DATA:
-                out.append((frame[4:], struct.unpack("b", frame[1:2])[0] / 4.0, struct.unpack("b", frame[2:3])[0]))
+                if frame[4:6] == OTA_MAGIC:
+                    self.ota_passed += 1
+                if self._fresh(frame[4:], now):
+                    out.append((frame[4:], struct.unpack("b", frame[1:2])[0] / 4.0, struct.unpack("b", frame[2:3])[0]))
             elif len(frame) > 3 and frame[0] == PUSH_LOG_RX:
                 self.air.append(len(frame) - 3)
+                payload = ota_payload(frame[3:])
+                if payload is not None:
+                    self.ota_heard += 1
+                    if self._fresh(payload, now):
+                        out.append((payload, struct.unpack("b", frame[1:2])[0] / 4.0, struct.unpack("b", frame[2:3])[0]))
             elif len(frame) >= 33 and frame[0] in (PUSH_ADVERT, PUSH_NEW_ADVERT):
                 self.heard.append((frame[1:33], frame[33] if frame[0] == PUSH_NEW_ADVERT and len(frame) > 33 else None))
             elif len(frame) >= 9 and frame[0] == PUSH_PATH_DISCOVERY:
@@ -286,6 +310,20 @@ class Companion:
                 if len(frame) >= 9 + hop_size * hops:
                     self.paths.append((frame[2:8], frame[9:9 + hop_size * hops], hop_size))
         return out
+
+
+def ota_payload(raw):
+    if len(raw) < 2:
+        return None
+    header = raw[0]
+    route, kind = header & 0x03, (header >> 2) & 0x0F
+    if kind != RAW_CUSTOM or route not in (2, 3) or header >> 6:
+        return None
+    pos = 5 if route == 3 else 1
+    if len(raw) <= pos or raw[pos] >> 6 == 3 or raw[pos] & 63:
+        return None
+    payload = raw[pos + 1:]
+    return payload if payload[:2] == OTA_MAGIC else None
 
 
 def find_contact(contacts, wanted):
@@ -367,6 +405,7 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
     last, turn = 0.0, 0
     searched, search_at = {}, time.monotonic() + 20.0
     asked_now = set()
+    dropped = 0
     try:
         while True:
             now = time.monotonic()
@@ -568,6 +607,11 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                 asked = finder.poll()
                 if asked is not None and not await companion.send_raw(*asked):
                     report(companion, providers, False, f"Companion: {companion.last_error}")
+            lost = companion.ota_heard - companion.ota_passed
+            if lost >= max(DROP_WARN, dropped * 2):
+                dropped = lost
+                report(companion, providers, False, f"Companion: of {companion.ota_heard} update packets it received it passed on only {companion.ota_passed}. "
+                       "Its packet memory is probably full, so answers to logins and commands get lost too. The program reads update packets from its receive log instead. Restarting the companion helps")
             if time.monotonic() - last > every:
                 last = time.monotonic()
                 report(companion, providers, False)
