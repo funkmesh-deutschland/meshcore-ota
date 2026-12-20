@@ -103,7 +103,7 @@ The page "Setup" offers everything the menu of the console offers:
 | Build firmware | builds a version for a device with your key and presets. The progress appears below. Files for the first installation can be downloaded directly, for example onto a phone for the DFU app |
 | Settings and presets | create, change and delete presets. "Save presets" stores them and sends the new revision, "Send to the repeaters now" announces it again |
 | My repeaters from the contacts | takes repeaters from the contacts of the companion into your list. "Ask all repeaters again" starts a new query |
-| Command to a repeater | logs in with the admin password and sends commands such as `ota info` or `start ota`, like the command line of the MeshCore app. The password is not stored |
+| Command to a repeater | logs in with the admin password and sends commands such as `ota info` or `start ota`, like the command line of the MeshCore app. The password is not stored. After the login the program waits about six seconds until the channel is quiet, and it sends a command up to three times when no reply comes, the last time by flood. `reboot`, `clkreboot`, `shutdown`, `start ota` and `erase` are sent once only |
 | Key | shows the key ID and the public key, offers `public.txt` for download and takes over a private key from a file. The private key is never offered for download |
 | Custom firmware | firmware source and build flags per device, see [custom.md](custom.md) |
 | Web interface | port, reach and password. They take effect at the next start |

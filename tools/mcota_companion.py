@@ -15,6 +15,7 @@ CMD_SEND_RAW_DATA = 25
 CMD_SEND_LOGIN = 26
 CMD_GET_ADVERT_PATH = 42
 CMD_PATH_DISCOVERY = 52
+CMD_GET_STATS = 56
 RESP_OK = 0
 RESP_ERR = 1
 RESP_CONTACT = 3
@@ -26,6 +27,11 @@ RESP_NO_MORE_MESSAGES = 10
 RESP_DEVICE_INFO = 13
 RESP_CONTACT_MSG_V3 = 16
 RESP_ADVERT_PATH = 22
+RESP_STATS = 24
+SYNC_REPLIES = (7, 8, 10, 16, 17, 27)
+SETTLE = 6.0
+COMMAND_SENDS = 3
+SEND_ONCE = ("reboot", "clkreboot", "shutdown", "start ota", "erase")
 PUSH_ADVERT = 0x80
 PUSH_MSG_WAITING = 0x83
 PUSH_RAW_DATA = 0x84
@@ -219,6 +225,8 @@ class Companion:
         self.ota_passed = 0
         self.recent = {}
         self.own = {}
+        self.quiet_until = 0.0
+        self.note = ""
 
     async def _wait(self, codes, timeout):
         deadline = time.monotonic() + timeout
@@ -291,6 +299,7 @@ class Companion:
         return found
 
     async def login(self, key, password, timeout=None):
+        self.pending = [f for f in self.pending if not f or f[0] not in (RESP_SENT, RESP_ERR, PUSH_LOGIN_SUCCESS, PUSH_LOGIN_FAIL)]
         await self.link.write(bytes([CMD_SEND_LOGIN]) + key + password.encode())
         sent = await self._wait((RESP_SENT, RESP_ERR), 3.0)
         if sent is None or sent[0] != RESP_SENT:
@@ -298,23 +307,63 @@ class Companion:
         self.login_flood = sent[1] == 1
         wait = timeout or max(30.0, struct.unpack("<I", sent[6:10])[0] / 1000.0 * 4 + 10.0)
         reply = await self._wait((PUSH_LOGIN_SUCCESS, PUSH_LOGIN_FAIL), wait)
-        return reply is not None and reply[0] == PUSH_LOGIN_SUCCESS
+        if reply is None or reply[0] != PUSH_LOGIN_SUCCESS:
+            return False
+        self.quiet_until = time.monotonic() + SETTLE
+        return True
 
-    async def command(self, key, text, timeout=None):
-        await self.link.write(bytes([CMD_SEND_TXT_MSG, TXT_CLI, 0]) + struct.pack("<I", int(time.time())) + key[:6] + text.encode())
-        sent = await self._wait((RESP_SENT, RESP_ERR), 3.0)
-        if sent is None or sent[0] != RESP_SENT:
-            return None
-        deadline = time.monotonic() + (timeout or max(30.0, struct.unpack("<I", sent[6:10])[0] / 1000.0 * 4 + 10.0))
-        while time.monotonic() < deadline:
-            await self.link.write(bytes([CMD_SYNC_NEXT_MESSAGE]))
-            frame = await self._wait((RESP_CONTACT_MSG, RESP_CONTACT_MSG_V3, RESP_NO_MORE_MESSAGES), 3.0)
-            if frame is None or frame[0] == RESP_NO_MORE_MESSAGES:
-                await self._wait((PUSH_MSG_WAITING,), 2.0)
-                continue
-            body = frame[4:] if frame[0] == RESP_CONTACT_MSG_V3 else frame[1:]
-            if len(body) >= 12 and body[:6] == key[:6] and body[7] == TXT_CLI:
-                return body[12:].decode(errors="replace")
+    async def stats(self):
+        if not isinstance(self.link, Traced):
+            return
+        for kind in (0, 2):
+            await self.link.write(bytes([CMD_GET_STATS, kind]))
+            await self._wait((RESP_STATS, RESP_ERR), 1.0)
+
+    async def next_message(self, key):
+        await self.link.write(bytes([CMD_SYNC_NEXT_MESSAGE]))
+        frame = await self._wait(SYNC_REPLIES, 3.0)
+        if frame is None or frame[0] == RESP_NO_MORE_MESSAGES:
+            return None, False
+        body = frame[4:] if frame[0] == RESP_CONTACT_MSG_V3 else frame[1:] if frame[0] == RESP_CONTACT_MSG else b""
+        if len(body) >= 12 and body[:6] == key[:6] and body[7] == TXT_CLI:
+            return body[12:].decode(errors="replace"), True
+        return None, True
+
+    async def command(self, key, text, timeout=None, tell=None):
+        self.note = ""
+        while True:
+            _, more = await self.next_message(key)
+            if not more:
+                if time.monotonic() >= self.quiet_until:
+                    break
+                await self._wait((PUSH_MSG_WAITING,), min(1.0, max(0.05, self.quiet_until - time.monotonic())))
+        sends = 1 if text.strip().lower().startswith(SEND_ONCE) else COMMAND_SENDS
+        how = ""
+        for attempt in range(sends):
+            if attempt and attempt == sends - 1 and how == "direct":
+                await self.link.write(bytes([CMD_RESET_PATH]) + key)
+                await self._wait((RESP_OK, RESP_ERR), 3.0)
+            await self.stats()
+            self.pending = [f for f in self.pending if not f or f[0] not in (RESP_SENT, RESP_ERR)]
+            await self.link.write(bytes([CMD_SEND_TXT_MSG, TXT_CLI, 0]) + struct.pack("<I", int(time.time())) + key[:6] + text.encode())
+            sent = await self._wait((RESP_SENT, RESP_ERR), 3.0)
+            if sent is None or sent[0] != RESP_SENT:
+                self.note = "the companion did not take the command" + (f" (error {sent[1]})" if sent is not None and len(sent) > 1 else "")
+                return None
+            how = "by flood" if sent[1] == 1 else "direct"
+            if tell:
+                tell(f"send {attempt + 1} of {sends}, {how}")
+            deadline = time.monotonic() + (timeout or max(15.0, struct.unpack("<I", sent[6:10])[0] / 1000.0 * 2.5))
+            while time.monotonic() < deadline:
+                reply, more = await self.next_message(key)
+                if reply is not None:
+                    self.quiet_until = time.monotonic() + SETTLE / 2
+                    return reply
+                if not more:
+                    await self._wait((PUSH_MSG_WAITING,), 2.0)
+            await self.stats()
+        self.quiet_until = time.monotonic() + SETTLE / 2
+        self.note = f"no reply after {sends} send{'s' if sends > 1 else ''}, last one {how}"
         return None
 
     async def advert_path(self, key):
@@ -546,6 +595,7 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                     await asyncio.sleep(1.0)
                     raise SystemExit("The companion restarts.")
                 elif action == "cli":
+                    value["tell"] = lambda note: report(companion, providers, False, "Command to " + note)
                     value["result"] = await remote_command(companion, value)
                     value["done"].set()
             for ident, hello in list(finder.seen.items()) if finder else []:
@@ -708,9 +758,10 @@ async def remote_command(companion, request):
         if not await companion.login(key, request["password"]):
             return {"error": f"Login to {name} failed, also by flood (password or range)"}
     replies = []
+    tell = request.get("tell")
     for text in request["commands"]:
-        reply = await companion.command(key, text)
-        replies.append({"command": text, "reply": reply if reply is not None else "no reply"})
+        reply = await companion.command(key, text, tell=(lambda note, text=text: tell(f"{name}, {text}: {note}")) if tell else None)
+        replies.append({"command": text, "reply": reply if reply is not None else companion.note or "no reply"})
     return {"name": name, "replies": replies}
 
 
