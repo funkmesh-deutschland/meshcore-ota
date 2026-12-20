@@ -133,9 +133,7 @@ diff --git a/examples/simple_repeater/MyMesh.h b/examples/simple_repeater/MyMesh
 index dc893258..3d3245ab 100644
 --- a/examples/simple_repeater/MyMesh.h
 +++ b/examples/simple_repeater/MyMesh.h
-@@ -28,6 +28,9 @@
- #include <helpers/ArduinoHelpers.h>
- #include <helpers/ClientACL.h>
+@@ -30,4 +30,7 @@
  #include <helpers/CommonCLI.h>
 +#ifdef MCOTA_ENABLED
 +#include <helpers/mcota/McotaService.h>
