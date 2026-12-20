@@ -14,6 +14,7 @@
     --blue: #93c5fd; --red: #f87171; --grey: #6b8280; --map: #0a2020; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 3px solid var(--teal); background: var(--card); flex-wrap: wrap; }
 header .brand b { color: var(--teal); letter-spacing: .04em; }
@@ -85,15 +86,39 @@ input { background: var(--bg); border: 1px solid var(--rail); border-radius: 6px
 .good { color: var(--teal); } .warn { color: var(--orange); }
 .offline { color: var(--red); font-weight: 600; }
 .empty { color: var(--soft); padding: 10px 0; }
+nav { display: flex; gap: 6px; }
+nav button { font-weight: 600; padding: 5px 14px; }
+nav button.on { background: var(--teal); border-color: var(--teal); color: #fff; }
+@media (prefers-color-scheme: dark) { nav button.on { color: #071a1a; } }
+.banner { grid-column: span 12; border-radius: 10px; padding: 10px 16px; border: 1px solid var(--orange); color: var(--orange); background: var(--card); }
+.banner button { margin-left: 10px; }
+select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--rail); border-radius: 6px; padding: 4px 8px; }
+textarea { width: 100%; min-height: 70px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.grid2 { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; align-items: center; }
+.grid2 label { color: var(--soft); }
+.grid2 > * { min-width: 0; }
+.grid2 input:not([type]), .grid2 input[type=password], .grid2 select { width: 100%; max-width: 340px; }
+.note { color: var(--soft); font-size: 13px; margin: 6px 0 0; }
+.ok { color: var(--teal); } .bad { color: var(--red); }
+pre.out { background: var(--bg); border: 1px solid var(--rail); border-radius: 6px; padding: 8px; white-space: pre-wrap; margin: 8px 0 0; font-size: 12px; max-height: 260px; overflow: auto; }
+.preset { border: 1px solid var(--rail); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.preset table td { padding: 4px 8px 4px 0; }
+.preset input.v { width: 120px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+.node.estimated circle { stroke-dasharray: 2 2; }
+dialog { border: 1px solid var(--rail); border-radius: 10px; background: var(--card); color: var(--ink); max-width: 560px; width: 92vw; }
+dialog::backdrop { background: rgba(0,0,0,.45); }
 </style>
 </head>
 <body>
 <header>
   <div class="brand"><b>FUNKMESH</b> DEUTSCHLAND e.V.<span>funkmesh.de</span></div>
+  <nav><button id="tabOverview" class="on">Overview</button><button id="tabSetup">Setup</button></nav>
   <div><span id="conn" class="soft"></span></div>
   <div class="title">MeshCore<i>-OTA</i> <span class="soft" id="version"></span></div>
 </header>
-<main>
+<main id="overview">
+  <div class="banner" id="banner" hidden></div>
   <section class="half"><h2>Companion</h2><dl id="companion"></dl></section>
   <section class="half"><h2>Airtime</h2><dl id="airtime"></dl></section>
   <section>
@@ -125,9 +150,91 @@ input { background: var(--bg); border: 1px solid var(--rail); border-radius: 6px
       <span id="formnote" class="warn"></span>
     </form>
   </section>
+  <section id="jobsBox" hidden><h2>Builds</h2><div id="jobs"></div></section>
   <section class="half"><h2>Offered updates</h2><div class="scroll"><table><thead><tr><th>Device</th><th>From</th><th>To</th><th>Changed pages</th><th>Packets</th><th>Apply</th></tr></thead><tbody id="packages"></tbody></table></div></section>
   <section class="half"><h2>Log</h2><div id="log"></div></section>
 </main>
+<main id="setup" hidden>
+  <div class="banner" id="banner2" hidden></div>
+  <section class="half"><h2>Companion connection</h2>
+    <div class="grid2">
+      <label>Status</label><span id="linkState"></span>
+      <label>Port</label><span><select id="lport"></select> <button type="button" id="lscan">Search Bluetooth</button></span>
+      <label>Port by hand</label><input id="lhand" placeholder="/dev/ttyACM0, COM5 or AA:BB:CC:DD:EE:FF">
+      <label>Airtime in %</label><input id="lair" size="6" inputmode="decimal">
+      <label>Upper limit in %</label><input id="lmax" size="6" inputmode="decimal">
+      <label>Hops</label><select id="lhops"><option value="0">0, direct neighbours only</option><option value="1">1</option><option value="2">2</option></select>
+      <label>Test mode</label><label><input type="checkbox" id="ltest"> test firmware, short intervals</label>
+    </div>
+    <div class="row"><button class="main" id="lsave">Save and connect</button><button id="lagain">Connect again</button><span id="lnote" class="warn"></span></div>
+    <p class="note">The MeshCore app must not be connected to the companion at the same time.</p>
+  </section>
+  <section class="half"><h2>Release versions</h2>
+    <div class="scroll"><table><thead><tr><th>Version</th><th>Commit</th><th>Sent to the repeaters</th></tr></thead><tbody id="versions"></tbody></table></div>
+    <div class="row"><button id="vfresh">Look for new versions</button><span id="vnote" class="soft"></span></div>
+    <p class="note">A repeater always receives the next released version after the one it runs.</p>
+  </section>
+  <section><h2>Build firmware</h2>
+    <div class="row" style="margin-top:0">
+      <label>Version</label><select id="bver"></select>
+      <label>Device</label><input id="bfind" placeholder="part of the name, e.g. xiao" size="18"><select id="bdev"></select>
+      <label><input type="checkbox" id="btest"> test build</label>
+      <label><input type="checkbox" id="brel" checked> release this version</label>
+      <button class="main" id="bgo">Build</button><span id="bnote" class="warn"></span>
+    </div>
+    <p class="note">The first build downloads the build tools, about 1 GB, and takes a few minutes. Files for the first installation appear below and can be downloaded here, also on a phone for the DFU app.</p>
+    <div id="jobs2"></div>
+    <h2 style="margin-top:14px">Files for the first installation</h2>
+    <div class="scroll"><table><thead><tr><th>File</th><th>Use</th><th>Size</th><th>Built</th></tr></thead><tbody id="installs"></tbody></table></div>
+    <h2 style="margin-top:14px">Firmware builds</h2><div id="builds" class="soft"></div>
+  </section>
+  <section><h2>Settings and presets</h2>
+    <p class="note" id="snote" style="margin-top:0"></p>
+    <div id="presets"></div>
+    <div class="row"><input id="pnew" placeholder="name of a new preset" maxlength="15" size="20"><button id="padd">Add preset</button>
+      <button class="main" id="psave">Save presets</button><button id="psend">Send to the repeaters now</button><span id="pmsg" class="warn"></span></div>
+    <p class="note">Saved presets go out as a signed settings package, first to repeaters that report an older revision. Name, position and passwords stay per device.</p>
+  </section>
+  <section class="half"><h2>My repeaters from the contacts</h2>
+    <div class="scroll"><table><thead><tr><th></th><th>Name</th><th>ID</th><th>Route of the companion</th></tr></thead><tbody id="contacts"></tbody></table></div>
+    <div class="row"><button class="main" id="cadd">Add the selected ones</button><button id="cask">Ask all repeaters again</button><span id="cnote" class="warn"></span></div>
+  </section>
+  <section class="half"><h2>Command to a repeater</h2>
+    <div class="grid2">
+      <label>Repeater</label><select id="rto"></select>
+      <label>Admin password</label><input id="rpw" type="password" autocomplete="off">
+      <label>Commands</label><textarea id="rcmd" placeholder="one per line, e.g. ota info">ota info
+ota peers</textarea>
+    </div>
+    <div class="row"><button class="main" id="rgo">Send</button><span id="rnote" class="warn"></span></div>
+    <pre class="out" id="rout" hidden></pre>
+    <p class="note">Login and commands go through the companion like in the MeshCore app. The password is not stored.</p>
+  </section>
+  <section class="half"><h2>Key</h2>
+    <div class="grid2"><label>Key ID</label><span id="kid" class="big"></span><label>Public key</label><span id="kpub" class="mono"></span><label>Previous keys</label><span id="kold" class="soft"></span></div>
+    <div class="row"><a href="/files/public.txt"><button type="button">Download public.txt</button></a>
+      <label>Take over a private key</label><input type="file" id="kfile"><button id="kgo">Import</button></div>
+    <pre class="out" id="kout" hidden></pre>
+    <p class="note">The private key stays in the folder <span id="kfolder" class="mono"></span>. It is never offered for download.</p>
+  </section>
+  <section class="half"><h2>Custom firmware</h2>
+    <div class="grid2"><label>Source</label><span><input id="xsrc" size="34"> <button id="xsave">Save</button></span><label>Local sources</label><span id="xlocal" class="soft"></span></div>
+    <div id="xflags" style="margin-top:8px"></div>
+    <div class="row"><input id="xdev" placeholder="device, e.g. Xiao_nrf52_repeater" size="28"><input id="xfl" placeholder="build flags, e.g. -DENV_INCLUDE_BME280=1" size="30"><button id="xadd">Set flags</button><span id="xnote" class="warn"></span></div>
+  </section>
+  <section class="half"><h2>Web interface</h2>
+    <div class="grid2"><label>Port</label><input id="wport" size="6"><label>Reach</label><label><input type="checkbox" id="wwide"> other devices in the network</label>
+      <label>Password</label><input id="wpw" type="password" placeholder="unchanged" autocomplete="new-password"></div>
+    <div class="row"><button class="main" id="wsave">Save</button><span id="wnote" class="soft"></span></div>
+    <p class="note">Takes effect at the next start of the program. The connection is not encrypted.</p>
+  </section>
+  <section class="half"><h2>Program</h2>
+    <div class="grid2"><label>Version</label><span id="gver"></span><label>Folder</label><span id="gdir" class="mono"></span></div>
+    <div class="row"><button id="gcheck">Look for a new version</button><button id="ginst" hidden>Install</button><span id="gnote" class="soft"></span></div>
+  </section>
+</main>
+<dialog id="dlg"><form method="dialog"><h2 id="dtitle" style="margin-top:0"></h2><div id="dbody"></div>
+  <div class="row"><button class="main" value="ok" id="dok">OK</button><button value="cancel">Cancel</button></div></form></dialog>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -136,6 +243,7 @@ const STATE = {loading: "loading", carrying: "carrying", waiting: "waiting", com
   rolled_back: "rolled back", rejected: "rejected", unreachable: "not reachable", unknown: "no report", relay: "repeater", hop: "hop"};
 const COLOR = {loading: "--orange", carrying: "--orange", waiting: "--blue", complete: "--blue", applying: "--blue", trial: "--blue", up_to_date: "--teal",
   rolled_back: "--red", rejected: "--red"};
+let jobMarks = null;
 let state = null, got = 0, view = null, zoom = 12, center = null, fitted = false, picking = false, drag = null, edit = null;
 
 function span(seconds) {
@@ -207,7 +315,8 @@ function renderRepeaters() {
     <td>${esc(r.firmware || "?")}</td><td>${progressHtml(r)}</td><td>${pathHtml(r)}</td>
     <td class="fix">${r.rssi != null ? r.rssi + " dBm" : ""}${r.snr != null ? `<div class="soft">SNR ${r.snr}</div>` : ""}</td>
     <td class="soft fix">${r.seen_s != null ? ago(r.seen_s + drift()) : r.last_seen ? ago(Date.now() / 1000 - r.last_seen) : "never"}</td>
-    <td><div class="tools"><button data-edit="${esc(r.id)}">${r.mine ? "Edit" : "Add to my repeaters"}</button>${r.mine ? `<button data-remove="${esc(r.id)}">Remove</button>` : ""}<button data-query="${esc(r.id)}">Ask now</button></div></td>
+    <td><div class="tools"><button data-edit="${esc(r.id)}">${r.mine ? "Edit" : "Add to my repeaters"}</button>${r.mine ? `<button data-remove="${esc(r.id)}">Remove</button>` : ""}<button data-query="${esc(r.id)}">Ask now</button>
+      <button data-discover="${esc(r.id)}">Find route</button><button data-route="${esc(r.id)}">Route by hand</button><button data-cli="${esc(r.id)}">Command</button></div></td>
   </tr>`).join("") : `<tr><td colspan="7" class="empty">No repeater has reported yet. Add your repeaters below, or wait for them to answer the query.</td></tr>`;
 }
 function renderRest() {
@@ -220,9 +329,30 @@ const world = z => 256 * Math.pow(2, z);
 const px = (lat, lon, z) => [(lon + 180) / 360 * world(z), (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * world(z)];
 const geo = (x, y, z) => [Math.atan(Math.sinh(Math.PI * (1 - 2 * y / world(z)))) * 180 / Math.PI, x / world(z) * 360 - 180];
 function nodes() {
-  const list = state.repeaters.map(r => ({id: r.id, name: label(r), state: r.state, lat: r.lat, lon: r.lon, sub: r.progress && r.progress.total ? Math.round(100 * r.progress.done / r.progress.total) + " %" : ""}));
+  const list = state.repeaters.map(r => ({id: r.id, name: label(r).replace(/^\?/, "hop "), state: r.state, lat: r.lat, lon: r.lon, sub: r.progress && r.progress.total ? Math.round(100 * r.progress.done / r.progress.total) + " %" : ""}));
   if (state.companion) list.unshift({id: state.companion.id, name: state.companion.name, state: "pc", lat: state.companion.lat, lon: state.companion.lon, sub: "computer"});
   return list;
+}
+function estimate(list) {
+  const at = {};
+  list.forEach(n => { if (n.lat != null) at[n.id] = [n.lat, n.lon]; });
+  const placed = Object.values(at);
+  if (!placed.length) return at;
+  for (let round = 0; round < 6; round++) {
+    for (const n of list) {
+      if (at[n.id]) continue;
+      const near = state.links.filter(l => l.from === n.id || l.to === n.id).map(l => at[l.from === n.id ? l.to : l.from]).filter(Boolean);
+      if (!near.length || (near.length < 2 && round < 3)) continue;
+      const lat = near.reduce((a, p) => a + p[0], 0) / near.length, lon = near.reduce((a, p) => a + p[1], 0) / near.length;
+      at[n.id] = near.length > 1 ? [lat, lon] : [lat - 0.01, lon + 0.015];
+      n.estimated = true;
+    }
+  }
+  const lats = placed.map(p => p[0]), lons = placed.map(p => p[1]);
+  const south = Math.min(...lats) - Math.max(0.02, (Math.max(...lats) - Math.min(...lats)) * 0.15);
+  const rest = list.filter(n => !at[n.id]), west = Math.min(...lons), wide = Math.max(0.05, Math.max(...lons) - west);
+  rest.forEach((n, i) => { at[n.id] = [south, west + wide * (i + 1) / (rest.length + 1)]; n.estimated = true; });
+  return at;
 }
 function fit(list, w, h) {
   const placed = list.filter(n => n.lat != null);
@@ -268,10 +398,9 @@ function renderMap() {
     $("credit").innerHTML = "";
     $("hint").textContent = "";
   } else {
-    const c = px(center[0], center[1], zoom), free = list.filter(n => n.lat == null);
-    list.forEach(n => { if (n.lat != null) { const p = px(n.lat, n.lon, zoom); pos[n.id] = [p[0] - c[0] + w / 2, p[1] - c[1] + h / 2]; } });
-    free.forEach((n, i) => { pos[n.id] = [w * (i + 1) / (free.length + 1), h - 34]; });
-    $("hint").textContent = picking ? "Click the map to set the position." : free.length ? "Repeaters without a position are lined up at the bottom. Edit one to place it." : "";
+    const c = px(center[0], center[1], zoom), at = estimate(list), free = list.filter(n => n.estimated);
+    list.forEach(n => { if (at[n.id]) { const p = px(at[n.id][0], at[n.id][1], zoom); pos[n.id] = [p[0] - c[0] + w / 2, p[1] - c[1] + h / 2]; } });
+    $("hint").textContent = picking ? "Click the map to set the position." : free.length ? "Stations with a dashed outline have no position of their own and are drawn near their neighbours. Edit one to place it." : "";
     if ($("tilesOn").checked) {
       const x0 = Math.floor((c[0] - w / 2) / 256), y0 = Math.floor((c[1] - h / 2) / 256), x1 = Math.floor((c[0] + w / 2) / 256), y1 = Math.floor((c[1] + h / 2) / 256), n = Math.pow(2, zoom);
       let html = "";
@@ -299,12 +428,30 @@ function renderMap() {
     const p = pos[n.id];
     if (!p) continue;
     const color = `var(${n.state === "pc" ? "--ink" : COLOR[n.state] || "--grey"})`;
-    svg += `<g class="node" data-node="${esc(n.id)}">` + (n.state === "pc" ? `<rect x="${p[0] - 9}" y="${p[1] - 9}" width="18" height="18" rx="3" fill="${color}"/>` : `<circle cx="${p[0]}" cy="${p[1]}" r="${n.state === "hop" ? 5 : 8}" fill="${color}"/>`)
+    svg += `<g class="node${n.estimated && view === "map" ? " estimated" : ""}" data-node="${esc(n.id)}">` + (n.state === "pc" ? `<rect x="${p[0] - 9}" y="${p[1] - 9}" width="18" height="18" rx="3" fill="${color}"/>` : `<circle cx="${p[0]}" cy="${p[1]}" r="${n.state === "hop" ? 5 : 8}" fill="${color}"/>`)
       + `<text x="${p[0] + 13}" y="${p[1] + 1}">${esc(n.name)}</text><text class="sub" x="${p[0] + 13}" y="${p[1] + 15}">${esc(n.state === "pc" ? n.sub : (STATE[n.state] || "") + (n.sub ? ", " + n.sub : ""))}</text></g>`;
   }
   $("graph").innerHTML = svg;
 }
-function render() { if (!state) return; renderTop(); renderRepeaters(); renderRest(); renderMap(); }
+function renderLink() {
+  const l = state.link || {};
+  let html = "";
+  if (l.problem) html = `${esc(l.problem)}<button data-go="setup">Setup</button><button data-again="1">Connect again</button>`;
+  if (l.program_restart) html += (html ? "<br>" : "") + "Changed settings of the program take effect at its next start.";
+  for (const id of ["banner", "banner2"]) { $(id).innerHTML = html; $(id).hidden = !html; }
+  const jobs = state.jobs || [];
+  $("jobsBox").hidden = !jobs.length;
+  const text = jobsHtml(jobs);
+  if ($("jobs").dataset.key !== text) { $("jobs").innerHTML = text; $("jobs").dataset.key = text; }
+  if ($("jobs2").dataset.key !== text) { $("jobs2").innerHTML = text; $("jobs2").dataset.key = text; }
+}
+function jobsHtml(jobs) {
+  return jobs.map(j => `<div class="preset"><b>${esc(j.title)}</b> <span class="${j.state === "failed" ? "bad" : j.state === "done" ? "ok" : "warn"}">${j.state === "running" ? "is running ..." : j.state === "done" ? "done" : "failed"}</span>
+    ${j.error ? `<div class="bad">${esc(j.error)}</div>` : ""}
+    ${j.files.length ? `<div class="tools" style="margin-top:6px">${j.files.map(f => `<a href="/files/install/${encodeURIComponent(f)}"><button type="button">Download ${esc(f)}</button></a>`).join("")}</div>` : ""}
+    ${j.lines.length ? `<pre class="out">${esc(j.lines.join("\n"))}</pre>` : ""}</div>`).join("");
+}
+function render() { if (!state) return; renderTop(); renderLink(); renderRepeaters(); renderRest(); if (!$("overview").hidden) renderMap(); }
 
 async function post(name, body) {
   const reply = await fetch("/api/" + name, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -317,9 +464,11 @@ async function load() {
     const reply = await fetch("/api/state", {cache: "no-store"});
     state = await reply.json();
     got = Date.now();
+    const marks = (state.jobs || []).map(j => j.id + j.state).join() + "|" + ((state.link || {}).running ? 1 : 0);
+    if (marks !== jobMarks) { const first = jobMarks === null; jobMarks = marks; if (!first && !$("setup").hidden) loadSetup(); }
     $("conn").textContent = "";
     $("conn").className = "soft";
-    if (!document.activeElement || !["INPUT"].includes(document.activeElement.tagName)) render();
+    if (!document.activeElement || !["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) render();
   } catch (error) {
     $("conn").textContent = "No connection to meshcore-ota";
     $("conn").className = "offline";
@@ -336,7 +485,28 @@ $("repeaters").addEventListener("click", async event => {
       $("aid").value = r.id; $("aname").value = r.name || ""; $("alat").value = r.lat ?? ""; $("alon").value = r.lon ?? "";
       $("aname").focus();
     }
+    if (b.dataset.discover) { await post("discover", {id: b.dataset.discover}); b.textContent = "Searching"; }
+    if (b.dataset.route) {
+      const hops = await ask("Route by hand to " + nameOf(b.dataset.route), `<p class="note">Hops as hex, seen from the companion, separated by commas, for example <b>76</b> or <b>76,77</b>. <b>direct</b> means the repeater is in range of the companion.</p><input id="dhops" size="20">`, () => $("dhops").value);
+      if (hops != null) await post("route", {id: b.dataset.route, hops});
+    }
+    if (b.dataset.cli) { showSetup(); $("rto").value = b.dataset.cli; $("rpw").focus(); }
   } catch (error) { $("formnote").textContent = error.message; }
+});
+function ask(title, body, value) {
+  return new Promise(resolve => {
+    $("dtitle").textContent = title; $("dbody").innerHTML = body;
+    const dlg = $("dlg");
+    dlg.onclose = () => resolve(dlg.returnValue === "ok" ? value() : null);
+    dlg.returnValue = "";
+    dlg.showModal();
+  });
+}
+document.body.addEventListener("click", async event => {
+  const b = event.target.closest("button");
+  if (!b) return;
+  if (b.dataset.go === "setup") showSetup();
+  if (b.dataset.again) { try { await post("reconnect", {}); } catch (error) { alert(error.message); } }
 });
 $("add").addEventListener("submit", async event => {
   event.preventDefault();
@@ -378,7 +548,160 @@ map.addEventListener("pointerup", event => {
   drag = null;
 });
 map.addEventListener("wheel", event => { if (view !== "map") return; event.preventDefault(); zoom = Math.max(3, Math.min(18, zoom + (event.deltaY < 0 ? 1 : -1))); renderMap(); }, {passive: false});
-window.addEventListener("resize", () => state && renderMap());
+window.addEventListener("resize", () => state && !$("overview").hidden && renderMap());
+
+let setup = null, devices = [], drafts = null;
+function showSetup() { $("overview").hidden = true; $("setup").hidden = false; $("tabSetup").classList.add("on"); $("tabOverview").classList.remove("on"); loadSetup(); window.scrollTo(0, 0); }
+function showOverview() { $("overview").hidden = false; $("setup").hidden = true; $("tabOverview").classList.add("on"); $("tabSetup").classList.remove("on"); fitted = false; render(); }
+$("tabSetup").addEventListener("click", showSetup);
+$("tabOverview").addEventListener("click", showOverview);
+async function loadSetup() {
+  try {
+    const reply = await fetch("/api/setup", {cache: "no-store"});
+    const data = await reply.json();
+    if (!reply.ok) throw new Error(data.error || "The setup could not be loaded.");
+    setup = data;
+    renderSetup();
+  } catch (error) { $("lnote").textContent = error.message; }
+}
+function size(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.round(n / 1024) + " KB"; }
+function use(name) { return name.endsWith(".zip") ? "Bluetooth with the DFU app, or USB serial" : name.endsWith(".uf2") ? "USB drive, double click on reset" : name.endsWith("-merged.bin") ? "ESP flasher over USB, from address 0" : "MeshCore Wi-Fi update (start ota)"; }
+function renderSetup() {
+  const c = setup.config, l = (state && state.link) || {};
+  $("linkState").innerHTML = l.running ? `<span class="ok">connected to ${esc(l.port)}</span>` : l.problem ? `<span class="warn">${esc(l.problem)}</span>` : `<span class="soft">not connected</span>`;
+  const current = c.serial || c.ble;
+  const options = setup.ports.map(p => ({kind: "serial", port: p.port, text: `USB ${p.port}  ${p.text}`})).concat((setup.ble || []).map(p => ({kind: "ble", port: p.port, text: `Bluetooth ${p.port}  ${p.text}`})));
+  if (current && !options.some(o => o.port === current)) options.unshift({kind: c.serial ? "serial" : "ble", port: current, text: `${c.serial ? "USB" : "Bluetooth"} ${current} (saved)`});
+  $("lport").innerHTML = options.map(o => `<option value="${esc(o.kind + "|" + o.port)}"${o.port === current ? " selected" : ""}>${esc(o.text)}</option>`).join("") || `<option value="">no port found</option>`;
+  $("lair").value = c.airtime; $("lmax").value = c.airtime_max; $("ltest").checked = c.test; $("lhops").value = String(c.hops);
+  $("versions").innerHTML = setup.versions.length ? setup.versions.slice().reverse().map(v => `<tr><td class="name">${esc(v.version)}</td><td class="id">${esc(v.commit)}</td>
+    <td><label><input type="checkbox" data-release="${esc(v.version)}"${v.released ? " checked" : ""}> ${v.released ? "yes" : "no"}</label></td></tr>`).join("") : `<tr><td colspan="3" class="empty">${esc(setup.versions_note)}</td></tr>`;
+  $("vnote").textContent = setup.implicit ? "Nothing chosen yet: all built versions and the newest one count as released." : "";
+  const keep = $("bver").value;
+  $("bver").innerHTML = setup.versions.slice().reverse().map(v => `<option>${esc(v.version)}</option>`).join("");
+  if (keep && setup.versions.some(v => v.version === keep)) $("bver").value = keep;
+  if (!devices.length) loadDevices();
+  $("installs").innerHTML = setup.install.length ? setup.install.map(f => `<tr><td><a href="/files/install/${encodeURIComponent(f.name)}">${esc(f.name)}</a></td><td class="soft">${use(f.name)}</td><td class="fix">${size(f.size)}</td><td class="soft fix">${new Date(f.time * 1000).toLocaleString()}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">Nothing built yet.</td></tr>`;
+  $("builds").innerHTML = setup.builds.length ? setup.builds.map(b => `${esc(b.board)} <b>${esc(b.label)}</b>`).join(" · ") + `<div class="note">Keep these files. Every update is built against the firmware that runs on the repeater.</div>` : "none yet";
+  drafts = JSON.parse(JSON.stringify(setup.settings.presets));
+  renderPresets();
+  const mine = state ? state.repeaters.filter(r => r.mine) : [];
+  $("contacts").innerHTML = setup.contacts.length ? setup.contacts.map(k => `<tr><td>${k.mine ? `<span class="ok">mine</span>` : `<input type="checkbox" data-contact="${esc(k.id)}">`}</td><td class="name">${esc(k.name)}</td><td class="id">${esc(k.id)}</td><td class="soft">${k.route ? (k.path || "direct") : "unknown"}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">${l.running ? "The companion knows no repeaters." : "Connect the companion to see its contacts."}</td></tr>`;
+  const targets = new Map();
+  mine.forEach(r => targets.set(r.id, label(r)));
+  setup.contacts.forEach(k => { if (!targets.has(k.id)) targets.set(k.id, k.name); });
+  const pick = $("rto").value;
+  $("rto").innerHTML = [...targets].map(([id, name]) => `<option value="${esc(id)}">${esc(name)} (${esc(id)})</option>`).join("");
+  if (pick) $("rto").value = pick;
+  $("kid").textContent = setup.key.id; $("kpub").textContent = setup.key.public; $("kold").textContent = setup.key.retired.join(", ") || "none"; $("kfolder").textContent = setup.folder + "/keys";
+  $("xsrc").value = setup.custom.source;
+  $("xlocal").textContent = setup.custom.local.join(", ") || "none";
+  $("xflags").innerHTML = Object.entries(setup.custom.flags).map(([d, f]) => `<div><b>${esc(d)}</b>: <span class="mono">${esc(f)}</span> <button data-unflag="${esc(d)}">Remove</button></div>`).join("") || `<span class="soft">No extra build flags.</span>`;
+  $("wport").value = c.web || 8080; $("wwide").checked = c.wide; $("wpw").placeholder = c.password ? "unchanged, empty field keeps it" : "none";
+  $("gver").textContent = setup.program.version; $("gdir").textContent = setup.folder;
+  $("ginst").hidden = !(setup.program.found && setup.program.packaged);
+  if (setup.program.found) $("gnote").textContent = `Version ${setup.program.found.version} is available.` + (setup.program.packaged ? "" : " Started from source: please update the folder programm.");
+}
+function renderPresets() {
+  const known = setup.settings.known;
+  $("snote").textContent = `Settings revision ${setup.settings.revision}${setup.settings.note ? ", " + setup.settings.note : ""}. Firmware build number +${setup.settings.build}.`;
+  $("presets").innerHTML = drafts.length ? drafts.map((p, i) => {
+    const keys = known.map(k => k.key).concat(Object.keys(p.values).filter(k => !known.some(n => n.key === k)));
+    return `<div class="preset"><div class="row" style="margin-top:0"><b>${esc(p.name)}</b><button data-pdel="${i}">Delete</button><input data-pcustom="${i}" placeholder="custom setting name" size="18"><button data-pcadd="${i}">Add setting</button></div>
+      <table>${keys.map(k => { const meaning = (known.find(n => n.key === k) || {}).text || "custom setting"; return `<tr><td class="mono">${esc(k)}</td><td><input class="v" data-p="${i}" data-k="${esc(k)}" value="${esc(p.values[k] ?? "")}" placeholder="unchanged"></td><td class="soft">${esc(meaning)}</td></tr>`; }).join("")}</table></div>`;
+  }).join("") : `<div class="empty">No preset yet.</div>`;
+}
+async function loadDevices() {
+  const version = $("bver").value;
+  if (!version) return;
+  $("bnote").textContent = "loading the device list ...";
+  try { devices = (await post("devices", {version})).devices; $("bnote").textContent = ""; } catch (error) { $("bnote").textContent = error.message; devices = []; }
+  filterDevices();
+}
+function filterDevices() {
+  const wanted = $("bfind").value.trim().toLowerCase(), keep = $("bdev").value;
+  const hits = devices.filter(d => d.name.toLowerCase().includes(wanted) && d.name.toLowerCase().includes("repeater"));
+  $("bdev").innerHTML = hits.map(d => `<option value="${esc(d.name)}"${d.ok ? "" : " disabled"}>${esc(d.name)} (${esc(d.mcu)}${d.ok ? "" : ", " + esc(d.text)})</option>`).join("") || `<option value="">no match</option>`;
+  if (keep && hits.some(d => d.name === keep)) $("bdev").value = keep;
+}
+async function act(note, work) {
+  $(note).textContent = "";
+  try { await work(); } catch (error) { $(note).textContent = error.message; }
+}
+$("bver").addEventListener("change", () => { devices = []; loadDevices(); });
+$("bfind").addEventListener("input", filterDevices);
+$("bgo").addEventListener("click", () => act("bnote", async () => {
+  if (!$("bdev").value) throw new Error("Please choose a device.");
+  await post("build", {version: $("bver").value, device: $("bdev").value, test: $("btest").checked, release: $("brel").checked});
+  load(); setTimeout(loadSetup, 1500);
+}));
+$("versions").addEventListener("change", event => {
+  const box = event.target.closest("input[data-release]");
+  if (box) act("vnote", async () => { await post("release", {version: box.dataset.release, on: box.checked}); loadSetup(); });
+});
+$("vfresh").addEventListener("click", () => act("vnote", async () => { await post("versions", {}); loadSetup(); }));
+$("lscan").addEventListener("click", () => act("lnote", async () => { $("lnote").textContent = "searching for 6 s ..."; setup.ble = (await post("scan", {})).ble; $("lnote").textContent = setup.ble.length ? "" : "no companion found over Bluetooth"; renderSetup(); }));
+$("lsave").addEventListener("click", () => act("lnote", async () => {
+  let kind, port;
+  const hand = $("lhand").value.trim();
+  if (hand) { kind = hand.split(":").length === 6 ? "ble" : "serial"; port = hand; } else { [kind, port] = ($("lport").value || "|").split("|"); }
+  await post("link", {kind, port, airtime: $("lair").value, airtime_max: $("lmax").value, hops: $("lhops").value, test: $("ltest").checked});
+  $("lnote").textContent = "saved, connecting ..."; setTimeout(loadSetup, 4000);
+}));
+$("lagain").addEventListener("click", () => act("lnote", async () => { await post("reconnect", {}); $("lnote").textContent = "connecting ..."; setTimeout(loadSetup, 4000); }));
+$("presets").addEventListener("input", event => {
+  const field = event.target.closest("input[data-k]");
+  if (field) { const p = drafts[+field.dataset.p]; if (field.value.trim()) p.values[field.dataset.k] = field.value.trim(); else delete p.values[field.dataset.k]; }
+});
+$("presets").addEventListener("click", event => {
+  const b = event.target.closest("button");
+  if (!b) return;
+  if (b.dataset.pdel != null && confirm("Delete this preset?")) { drafts.splice(+b.dataset.pdel, 1); renderPresets(); }
+  if (b.dataset.pcadd != null) { const name = document.querySelector(`input[data-pcustom="${b.dataset.pcadd}"]`).value.trim(); if (name) { drafts[+b.dataset.pcadd].values[name] = drafts[+b.dataset.pcadd].values[name] || ""; renderPresets(); } }
+});
+$("padd").addEventListener("click", () => {
+  const name = $("pnew").value.trim().toLowerCase();
+  if (!/^[a-z0-9_-]{1,15}$/.test(name)) { $("pmsg").textContent = "1 to 15 characters from a to z, digits, - and _."; return; }
+  if (drafts.some(p => p.name === name)) { $("pmsg").textContent = "This name already exists."; return; }
+  drafts.push({name, values: {}}); $("pnew").value = ""; $("pmsg").textContent = ""; renderPresets();
+});
+$("psave").addEventListener("click", () => act("pmsg", async () => { await post("presets", {presets: drafts}); await loadSetup(); $("pmsg").textContent = "saved"; }));
+$("psend").addEventListener("click", () => act("pmsg", async () => { await post("send_settings", {}); $("pmsg").textContent = "is being sent"; }));
+$("cadd").addEventListener("click", () => act("cnote", async () => {
+  const ids = [...document.querySelectorAll("input[data-contact]:checked")].map(b => b.dataset.contact);
+  if (!ids.length) throw new Error("Nothing selected.");
+  await post("add_contacts", {ids}); load(); loadSetup();
+}));
+$("cask").addEventListener("click", () => act("cnote", async () => { await post("ask_all", {}); $("cnote").textContent = "asking"; }));
+$("rgo").addEventListener("click", () => act("rnote", async () => {
+  $("rnote").textContent = "logging in and sending, this can take up to a minute ...";
+  $("rout").hidden = true;
+  const result = await post("cli", {id: $("rto").value, password: $("rpw").value, commands: $("rcmd").value});
+  $("rnote").textContent = "";
+  $("rout").textContent = result.replies.map(r => `${result.name} > ${r.command}\n${r.reply}`).join("\n\n");
+  $("rout").hidden = false;
+}));
+$("kgo").addEventListener("click", () => act("kout", async () => {
+  const file = $("kfile").files[0];
+  if (!file) throw new Error("Please choose the file of the private key.");
+  if (!confirm("Take over this key? Repeaters change over to it with their next update.")) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let text = ""; bytes.forEach(b => text += String.fromCharCode(b));
+  const result = await post("key_import", {data: btoa(text)});
+  $("kout").textContent = result.lines.join("\n"); $("kout").hidden = false; $("kfile").value = ""; loadSetup();
+}));
+$("xsave").addEventListener("click", () => act("xnote", async () => { await post("custom", {source: $("xsrc").value}); loadSetup(); }));
+$("xadd").addEventListener("click", () => act("xnote", async () => { await post("custom", {device: $("xdev").value, flags: $("xfl").value}); $("xdev").value = $("xfl").value = ""; loadSetup(); }));
+$("xflags").addEventListener("click", event => { const b = event.target.closest("button[data-unflag]"); if (b) act("xnote", async () => { await post("custom", {device: b.dataset.unflag, flags: ""}); loadSetup(); }); });
+$("wsave").addEventListener("click", () => act("wnote", async () => {
+  const body = {port: $("wport").value, wide: $("wwide").checked};
+  if ($("wpw").value) body.password = $("wpw").value;
+  await post("web_config", body); $("wpw").value = ""; $("wnote").textContent = "saved, takes effect at the next start"; load();
+}));
+$("gcheck").addEventListener("click", () => act("gnote", async () => { const r = await post("program_check", {}); $("gnote").textContent = r.found ? "" : "No newer version found."; await loadSetup(); }));
+$("ginst").addEventListener("click", () => act("gnote", async () => { const r = await post("program_install", {}); $("gnote").textContent = r.text; }));
 load();
 setInterval(load, 2000);
 setInterval(() => { if (state && (!document.activeElement || document.activeElement.tagName !== "INPUT")) { renderTop(); renderRepeaters(); } }, 1000);

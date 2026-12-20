@@ -94,11 +94,15 @@ def judge(hello, state_text, moving):
     return "unknown", state_text
 
 
-def hop_ids(path, hop_size, keys):
+def hop_ids(path, hop_size, keys, prefer=()):
     out = []
     for pos in range(0, len(path), hop_size):
         prefix = path[pos:pos + hop_size]
         match = [ident for ident, key in keys.items() if key[:hop_size] == prefix]
+        for group in prefer:
+            if len(match) > 1:
+                narrow = [ident for ident in match if ident in group]
+                match = narrow or match
         out.append(match[0] if len(match) == 1 else "?" + prefix.hex())
     return out
 
@@ -133,6 +137,7 @@ def snapshot(companion, providers, old_versions, saved, log, ppm, test, started,
         if entry.get("name"):
             names.setdefault(ident, entry["name"])
     seen = dict(finder.seen) if finder else {}
+    prefer = (set(saved), set(seen), {ident for ident, kind in getattr(companion, "types", {}).items() if kind == 2})
     idents = set(seen) | set(saved) | set(companion.absent)
     for provider in providers:
         idents |= set(provider.peers)
@@ -156,7 +161,7 @@ def snapshot(companion, providers, old_versions, saved, log, ppm, test, started,
         if not hello.get("id") and not moving:
             state = "unreachable" if ident in companion.absent else "unknown"
         route = hello.get("route") or (finder.routes.get(ident) if finder else None)
-        via = hop_ids(route["path"], route["hop_size"], companion.keys) if route else []
+        via = hop_ids(route["path"], route["hop_size"], companion.keys, prefer) if route else []
         position = (entry.get("lat"), entry.get("lon")) if entry.get("lat") is not None else companion.positions.get(ident, (None, None))
         progress = None
         if moving:

@@ -832,7 +832,7 @@ def repeater_actions(home, queue):
     return {"repeater": save, "remove": remove, "query": query}
 
 
-def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=None, settings=None, absent=None):
+def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=None, settings=None, absent=None, shared=None):
     import asyncio
     import re
     import time
@@ -847,7 +847,11 @@ def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=
     offers = (15.0, 120.0) if args.test else (60.0, 3600.0)
     log, queue, started, live = deque(maxlen=40), [], time.monotonic(), {}
     web = None
-    if getattr(args, "web", None):
+    if shared is not None:
+        log, web = shared["log"], shared["web"]
+        shared.update(queue=queue, live=live)
+        web.handlers.update(repeater_actions(home, queue))
+    elif getattr(args, "web", None):
         import mcota_web
         web = mcota_web.Web(getattr(args, "listen", None) or "127.0.0.1", args.web, getattr(args, "web_password", None))
         web.handlers = repeater_actions(home, queue)
@@ -857,9 +861,9 @@ def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=
         except OSError as error:
             raise SystemExit(f"The web interface cannot use port {args.web}: {error}")
     board = None if args.plain or not mcota_ui.fancy() else mcota_ui.Dashboard(ppm, args.test)
-    if web and board is None:
+    if web and board is None and shared is None:
         print(f"Web interface: {web.address()}")
-    elif web:
+    elif web and board is not None:
         board.note(f"Web interface: {web.address()}", mcota_ui.GOOD)
     if board is None:
         for manifest, blocks in packages:
@@ -869,6 +873,8 @@ def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=
     printed = {}
 
     def report(companion, providers, first, note=None):
+        if shared is not None and shared["restart"].is_set():
+            raise shared["stop"]()
         if note:
             log.appendleft({"time": time.strftime("%H:%M:%S"), "text": note, "level": "good" if note.startswith(("Route", "Target", "Connected")) else "warn"})
         if first:
@@ -877,6 +883,9 @@ def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=
         companion.actions += queue
         del queue[:]
         state = mcota_fleet.snapshot(companion, live["providers"], old_versions, load_repeaters(home), log, ppm, args.test, started, VERSION)
+        if shared is not None:
+            state["link"] = shared["link"]()
+            state["jobs"] = shared["jobs"]()
         if web:
             web.state = state
         if board is not None:
@@ -932,13 +941,15 @@ def send_packages(args, packages, old_versions, key_id=None, resolve=None, mine=
     finally:
         if board is not None:
             board.live.stop()
-        if web:
+        if web and shared is None:
             web.stop()
     if board is not None and board.providers:
         sent = sum(p.sent for p in board.providers)
         print(f"Sent: {sent} packets in {sum(p.sent_ms for p in board.providers) / 1000:.0f} s airtime.")
         for stamp, text, _ in reversed(board.events):
             print(f"  {stamp} {text}")
+    if problem and shared is not None:
+        raise KeyboardInterrupt if problem == "Stopped." else SystemExit(problem)
     if problem:
         print(problem)
         if problem != "Stopped.":
@@ -1342,12 +1353,14 @@ def cmd_update(args):
         return known["ids"]
 
     send_packages(args, [], old_versions, known_key_ids(home), make_resolver(args, old_versions), mine,
-                  lambda: settings_package(home), lambda: absent_repeaters(args))
+                  lambda: settings_package(home), lambda: absent_repeaters(args), getattr(args, "shared", None))
 
 
 def cmd_web(args):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import mcota_admin
     args.plain = True
-    cmd_update(args)
+    mcota_admin.run(args, sys.modules[__name__])
 
 
 def newest_release(args, wanted=None):
@@ -1578,7 +1591,7 @@ def main():
         p.add_argument("--switch-compiler", action="store_true", help="adopt the compiler MeshCore intends for this version")
         p.set_defaults(func=func)
         if name == "web":
-            p.set_defaults(web=8080)
+            p.set_defaults(web=None, listen=None)
     p = sub.add_parser("status", help="query the state of a repeater through the companion")
     link_args(p)
     p.add_argument("--to", required=True, help="repeater: name or start of its key")

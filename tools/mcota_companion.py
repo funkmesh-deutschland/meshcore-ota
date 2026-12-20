@@ -147,6 +147,8 @@ class Companion:
         self.air = []
         self.positions = {}
         self.keys = {}
+        self.types = {}
+        self.contact_list = []
         self.budget = None
         self.watcher = None
         self.settings = None
@@ -263,6 +265,10 @@ class Companion:
         self.pending = [f for f in self.pending if not f or f[0] not in (RESP_SENT, RESP_ERR)]
         await self.link.write(bytes([CMD_PATH_DISCOVERY, 0]) + bytes(key[:32]))
         reply = await self._wait((RESP_SENT, RESP_ERR), 3.0)
+        if reply is None:
+            self.last_error = "no answer within 3 s"
+        elif reply[0] == RESP_ERR:
+            self.last_error = f"error {reply[1] if len(reply) > 1 else 0}"
         return reply is not None and reply[0] == RESP_SENT
 
     async def received(self):
@@ -324,6 +330,8 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
     companion.names = {c["key"][:4].hex(): c["name"] for c in contacts}
     companion.keys = {c["key"][:4].hex(): c["key"] for c in contacts}
     companion.positions = {c["key"][:4].hex(): (c["lat"], c["lon"]) for c in contacts if c["lat"] is not None}
+    companion.types = {c["key"][:4].hex(): c["type"] for c in contacts}
+    companion.contact_list = contacts
     repeaters = {c["key"]: c for c in contacts if c["type"] == TYPE_REPEATER}
     budget = Budget(budget_ppm, time.monotonic, budget_max)
     airtime = lambda n: lora_airtime_ms(n, companion.sf, companion.bw, companion.cr)
@@ -383,9 +391,41 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
             for length in lengths:
                 budget.heard(airtime(length))
             actions, companion.actions = companion.actions, []
-            for action, ident in actions:
+            for action, value in actions:
                 if action == "query" and finder:
-                    finder.refresh(ident, 2.0)
+                    finder.refresh(value, 2.0)
+                elif action == "ask_all" and finder:
+                    finder.ask_again(3.0)
+                elif action == "settings":
+                    blob_at = -SETTINGS_RELOAD
+                    nudged.clear()
+                    refreshed.clear()
+                    if companion.settings:
+                        companion.settings.announce()
+                elif action == "discover" and finder:
+                    key = next((k for k in repeaters if k[:4].hex() == value), None)
+                    if key is None:
+                        report(companion, providers, False, f"Path discovery: {value} is not among the contacts of the companion")
+                    else:
+                        searched[key] = time.monotonic()
+                        name = companion.names.get(value, value)
+                        if await companion.discover(key):
+                            report(companion, providers, False, f"Discovering the route to {name}")
+                        else:
+                            report(companion, providers, False, f"Path discovery to {name}: the companion refused it ({companion.last_error or 'no answer'})")
+                elif action == "route" and finder:
+                    target, path, hop_size = value
+                    path, hop_size = fit_route(companion, path, hop_size)
+                    fixed.add(target)
+                    if path:
+                        finder.route(target, path, hop_size)
+                    else:
+                        finder.routes.pop(target.hex(), None)
+                    finder.refresh(target.hex(), 2.0)
+                    report(companion, providers, False, f"Route to {companion.names.get(target.hex(), target.hex())}: " + (f"via {hops_text(path, hop_size)} (by hand)" if path else "direct (by hand)"))
+                elif action == "cli":
+                    value["result"] = await remote_command(companion, value)
+                    value["done"].set()
             for ident, hello in list(finder.seen.items()) if finder else []:
                 sender = companion.settings
                 if sender and hello.get("config") is not None and hello["config"] < sender.revision and now - nudged.get(ident, -1e9) >= offer_min * BUSY_QUERY_GAPS:
@@ -446,6 +486,8 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                     search_at = now + DISCOVER_GAP
                     if await companion.discover(key):
                         report(companion, providers, False, f"Discovering the route to {companion.names.get(ident, ident)}")
+                    else:
+                        report(companion, providers, False, f"Path discovery to {companion.names.get(ident, ident)}: the companion refused it ({companion.last_error or 'no answer'})")
                     break
             for item in list(pending):
                 hello, task = item
@@ -520,6 +562,20 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
             await asyncio.sleep(0.05)
     finally:
         await link.close()
+
+
+async def remote_command(companion, request):
+    key = next((c["key"] for c in companion.contact_list if c["key"][:4].hex() == request["id"]), None)
+    if key is None:
+        return {"error": f"{request['id']} is not among the contacts of the companion"}
+    name = companion.names.get(request["id"], request["id"])
+    if not await companion.login(key, request["password"]):
+        return {"error": f"Login to {name} failed (password, range or no route)"}
+    replies = []
+    for text in request["commands"]:
+        reply = await companion.command(key, text)
+        replies.append({"command": text, "reply": reply if reply is not None else "no reply"})
+    return {"name": name, "replies": replies}
 
 
 async def with_companion(link, action):

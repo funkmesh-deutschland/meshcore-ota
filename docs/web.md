@@ -12,7 +12,7 @@ meshcore-ota web
 
 does the same as `meshcore-ota update` (query, build, sign, send), prints plain lines instead of the dashboard and serves the web interface on port 8080. Open `http://localhost:8080/` on the same computer.
 
-Without `--serial` or `--ble` the command uses the companion, the airtime and the test mode stored in `config.json` by menu item 6.
+Without `--serial` or `--ble` the command uses the companion, the airtime and the test mode stored in `config.json` by menu item 6. If no companion is chosen yet, the web interface starts anyway and asks for it on the page "Setup". When the connection to the companion breaks, the program tries again every 30 seconds.
 
 | Option | Effect |
 | --- | --- |
@@ -92,9 +92,30 @@ Buttons:
 
 A repeater can also be entered by hand with the first 8 hex characters of its key. For repeaters in your list the program looks for a route by itself, see [app.md](app.md).
 
+## Setup
+
+The page "Setup" offers everything the menu of the console offers:
+
+| Area | What it does |
+| --- | --- |
+| Companion connection | port over USB or Bluetooth, airtime, upper limit, hops and test mode. Saving connects again with the new values |
+| Release versions | switches each version on or off for sending. "Look for new versions" asks GitHub |
+| Build firmware | builds a version for a device with your key and presets. The progress appears below. Files for the first installation can be downloaded directly, for example onto a phone for the DFU app |
+| Settings and presets | create, change and delete presets. "Save presets" stores them and sends the new revision, "Send to the repeaters now" announces it again |
+| My repeaters from the contacts | takes repeaters from the contacts of the companion into your list. "Ask all repeaters again" starts a new query |
+| Command to a repeater | logs in with the admin password and sends commands such as `ota info` or `start ota`, like the command line of the MeshCore app. The password is not stored |
+| Key | shows the key ID and the public key, offers `public.txt` for download and takes over a private key from a file. The private key is never offered for download |
+| Custom firmware | firmware source and build flags per device, see [custom.md](custom.md) |
+| Web interface | port, reach and password. They take effect at the next start |
+| Program | looks for a new version and installs it, see [update.md](update.md) |
+
+In the list of repeaters on the overview, "Find route" starts a path discovery through the companion, and "Route by hand" sets the hops to a repeater, for example `76` or `76,77`, or `direct`. "Command" opens the command form for this repeater.
+
+On the map, stations without a position of their own are drawn between their neighbours with a dashed outline and move with the map. A hop of a route is matched to one of your repeaters first when several contacts share the same first byte of the key.
+
 ## Programming interface
 
-The page reads everything from one address and sends changes to three more. They can be used by other programs.
+The page reads its state from `/api/state` and sends changes as `POST` requests. They can be used by other programs. The most important ones:
 
 | Request | Contents |
 | --- | --- |
@@ -102,6 +123,15 @@ The page reads everything from one address and sends changes to three more. They
 | `POST /api/repeater` | add or change an entry: `{"id": "4c9e21b8", "name": "Mast North", "lat": 50.58, "lon": 9.68}`. Without `lat` and `lon` the position is removed |
 | `POST /api/remove` | `{"id": "4c9e21b8"}` |
 | `POST /api/query` | `{"id": "4c9e21b8"}` |
+| `GET /api/setup` | everything the page "Setup" shows: `config`, `ports`, `versions`, `builds`, `install`, `settings`, `contacts`, `key`, `custom`, `program` |
+| `POST /api/release` | `{"version": "v1.19.0", "on": true}` |
+| `POST /api/build` | `{"version": "v1.19.0", "device": "Xiao_nrf52_repeater", "test": false, "release": true}`, progress in `jobs` of the state |
+| `POST /api/presets` | `{"presets": [{"name": "standard", "values": {"tx": "20"}}]}` |
+| `POST /api/cli` | `{"id": "4c9e21b8", "password": "...", "commands": "ota info\nota peers"}` |
+| `POST /api/route` | `{"id": "4c9e21b8", "hops": "76,77"}` |
+| `POST /api/discover` | `{"id": "4c9e21b8"}` |
+| `POST /api/link` | `{"kind": "serial", "port": "/dev/ttyACM0", "airtime": 0.5, "airtime_max": 5, "hops": 2, "test": false}` |
+| `GET /files/install/<name>` | a file from the folder `install` |
 
 `POST` requests need the header `Content-Type: application/json`.
 
