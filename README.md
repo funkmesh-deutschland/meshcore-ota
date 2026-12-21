@@ -193,7 +193,7 @@ More in [docs/settings.md](docs/settings.md).
 meshcore-ota web
 ```
 
-runs without the console dashboard and serves the state at `http://localhost:8080/`: airtime, the list of your repeaters with path, firmware and progress, and the map. Repeaters and their positions are entered there. Menu item 10 switches the web interface on for the dashboard as well. More in [docs/web.md](docs/web.md), including a systemd unit for a Raspberry Pi.
+runs without the console dashboard and serves the state at `http://localhost:8080/`: airtime, the list of your repeaters with path, firmware and progress, and the map. Repeaters and their positions are entered there, routes can be looked up or set by hand, and commands such as `ota info` can be sent to a repeater after an admin login. A setup page offers everything from the menu. Menu item 10 switches the web interface on for the dashboard as well. More in [docs/web.md](docs/web.md), including a systemd unit for a Raspberry Pi. With `MCOTA_TRACE=trace.txt` the program records the frames exchanged with the companion, without login passwords, see [docs/app.md](docs/app.md).
 
 ## Updating the program
 

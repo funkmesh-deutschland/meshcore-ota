@@ -433,5 +433,20 @@ def urgent_query():
 plain, automatic, known, due, asked, after = urgent_query()
 check(plain is None and automatic is None, "a query pushes ahead of waiting update data")
 check(known and due and asked is not None and asked[1] == bytes([0x76]) and not after, f"ask now does not go out over the route while update data waits: {asked}")
+def unanswered_route():
+    clock = [0.0]
+    finder = Finder(bytes.fromhex("a1b2c3d4"), bytes(8), lambda n: 200.0, Budget(50000, lambda: clock[0]), first=1e9, now=lambda: clock[0], rng=lambda: 1.0)
+    finder.route(bytes.fromhex("a1c5cb4f"), bytes([0x76]), 1)
+    times = []
+    while clock[0] < 4 * 3600:
+        sent = finder.poll()
+        if sent and sent[1]:
+            times.append(clock[0])
+        clock[0] += 10.0
+    return times
+
+
+times = unanswered_route()
+check(len(times) >= 8 and all(b - a <= 1800.0 + 10 for a, b in zip(times[3:], times[4:])), f"queries over a route stop after unanswered ones: {times}")
 print(f"Provider test: {failures} errors")
 sys.exit(1 if failures else 0)

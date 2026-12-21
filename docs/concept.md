@@ -61,6 +61,13 @@ It queries over the air which of the operator's repeaters are present. Each one 
 
 MeshCore does not forward MeshCore-OTA packets by flooding, but it does forward them on a fixed route, also across repeaters without MeshCore-OTA. The computer uses this for repeaters up to 2 hops away. The program learns the route from adverts the companion has heard, from the stored routes of its contacts and from a path discovery to repeaters that the operator has entered as their own. Query, offer and data travel out along this route, hello and requests travel back along the return route. Each packet then costs airtime for every hop.
 
+A few rules keep this working on a weak link:
+
+- A repeater behind a route is asked over that route. When three queries in a row stay unanswered, the program keeps asking every half hour, so a repeater that comes back after a restart or after an update shows up again.
+- Packets for a repeater behind a route are spaced by their airtime on every hop plus a short gap. The relay can then pass one on before the next arrives.
+- A request from a repeater behind a route is answered only over that route. The program does not also answer it in direct range, where the repeater cannot hear the reply and the airtime would be spent twice.
+- Data packets carry no recipient. Repeaters next to the relay that load the same update use them as well. In a field test a repeater beside the relay completed an update this way before the one it was sent for.
+
 Repeaters further away receive the update as it travels from neighbour to neighbour.
 
 ### Load on the channel
