@@ -543,7 +543,7 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
             for payload, snr, rssi in await companion.received():
                 peer = bytes(payload[8:12]) if len(payload) >= 12 and payload[2] == 2 else None
                 served = {p.campaign for p in providers if peer and p.target == peer}
-                routed = bool(peer and finder and peer.hex() in finder.routes)
+                routed = bool(peer and finder and peer in fixed and peer.hex() in finder.routes)
                 if routed and bytes(payload[12:20]) not in served:
                     for open_one in [p for p in providers if not p.target and p.campaign == bytes(payload[12:20])][:1]:
                         providers.append(provider_for(open_one.manifest, open_one.blocks, finder.routes[peer.hex()]))
