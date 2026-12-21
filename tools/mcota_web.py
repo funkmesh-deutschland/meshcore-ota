@@ -5,6 +5,7 @@ import os
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 
 
 def page_path():
@@ -21,6 +22,8 @@ class Web:
         self.password = password
         self.state = {}
         self.handlers = {}
+        self.getters = {}
+        self.files = None
         self.server = None
         self.page = open(page_path(), "rb").read()
 
@@ -41,14 +44,19 @@ class Web:
 
         class Handler(BaseHTTPRequestHandler):
             def reply(self, code, body, kind="application/json"):
-                self.send_response(code)
-                self.send_header("Content-Type", kind)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                if code == 401:
-                    self.send_header("WWW-Authenticate", 'Basic realm="meshcore-ota"')
-                self.end_headers()
-                self.wfile.write(body)
+                if getattr(self, "gone", False):
+                    return
+                try:
+                    self.send_response(code)
+                    self.send_header("Content-Type", kind)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    if code == 401:
+                        self.send_header("WWW-Authenticate", 'Basic realm="meshcore-ota"')
+                    self.end_headers()
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    self.gone = True
 
             def do_GET(self):
                 if not web.allowed(self):
@@ -57,6 +65,24 @@ class Web:
                     self.reply(200, web.page, "text/html; charset=utf-8")
                 elif self.path == "/api/state":
                     self.reply(200, json.dumps(web.state).encode())
+                elif self.path.startswith("/api/") and self.path[5:] in web.getters:
+                    try:
+                        self.reply(200, json.dumps(web.getters[self.path[5:]]()).encode())
+                    except (ValueError, KeyError, OSError, SystemExit) as error:
+                        self.reply(400, json.dumps({"error": str(error)}).encode())
+                elif self.path.startswith("/files/") and web.files:
+                    found = web.files(unquote(self.path[7:]))
+                    if found is None:
+                        self.reply(404, b"{}")
+                    else:
+                        body, name = found
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/octet-stream")
+                        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                        self.send_header("Content-Length", str(len(body)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(body)
                 else:
                     self.reply(404, b"{}")
 
@@ -69,11 +95,11 @@ class Web:
                 else:
                     try:
                         size = int(self.headers.get("Content-Length", "0"))
-                        payload = json.loads(self.rfile.read(size) or b"{}") if size <= 65536 else None
+                        payload = json.loads(self.rfile.read(size) or b"{}") if size <= 262144 else None
                         if not isinstance(payload, dict):
                             raise ValueError("invalid request")
                         self.reply(200, json.dumps(web.handlers[name](payload) or {}).encode())
-                    except (ValueError, KeyError, SystemExit) as error:
+                    except (ValueError, KeyError, OSError, SystemExit) as error:
                         self.reply(400, json.dumps({"error": str(error)}).encode())
 
             def log_message(self, *args):

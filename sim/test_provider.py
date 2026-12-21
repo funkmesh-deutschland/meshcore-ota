@@ -190,6 +190,26 @@ check(order == (3, 1, 3, 3, 1, True), f"offers during a transfer are not limited
 check(quiet[0] >= 499.0 and quiet[1] == 7 and quiet[2] == 0.0, f"time since the last query is not tracked: {quiet}")
 
 
+def invited():
+    clock = [0.0]
+    provider = Provider(manifest, blocks, bytes.fromhex("a1b2c3d4"), lambda n: 1.0, budget_ppm=50000, offer_min=10.0, offer_max=120.0,
+                        now=lambda: clock[0], rng=random.Random(4).random)
+    provider.wants[bytes.fromhex("77010203")] = set(range(provider.pages))
+    clock[0] = provider.offer_at + 1.0
+    provider.poll()
+    clock[0] += 5.0
+    before = provider.poll()
+    provider.invite()
+    clock[0] += 2.0
+    offer = provider.poll()
+    after = provider.poll()
+    return before and before[2], offer and offer[2], after and after[2]
+
+
+kinds = invited()
+check(kinds == (3, 1, 3), f"a repeater that joins during a transfer gets no offer: {kinds}")
+
+
 def data_first():
     clock = [1000.0]
     budget = Budget(50000, lambda: clock[0])
@@ -331,6 +351,21 @@ check(dropped == (5000, True) and held == 5000, f"airtime of the computer does n
 check(plain == 5000, "airtime changes although no upper limit is set")
 
 
+def busy_routed():
+    clock = [0.0]
+    budget = Budget(5000, lambda: clock[0], most=10000)
+    sent = 0
+    while clock[0] < 3600.0 and not sent:
+        clock[0] += 30.0
+        budget.heard(1600.0)
+        sent += budget.take(3115.0)
+    return sent, clock[0]
+
+
+sent, after = busy_routed()
+check(sent == 1 and after <= 700.0, f"a packet over one hop never goes out on a busy channel: sent {sent} after {after:.0f} s")
+
+
 def both_queries():
     finder = Finder(bytes.fromhex("a1b2c3d4"), hashlib.sha256(open(os.path.join(fixture, "good.pub"), "rb").read()).digest()[:8],
                     lambda n: 1.0, Budget(50000, lambda: 0.0), now=lambda: 0.0, rng=random.Random(5).random)
@@ -376,6 +411,42 @@ check(replies[:1] == [["V", "2", "ccddaabb"]], f"targeted query after a general 
 found, back, asked, seconds = ask(bytes.fromhex("deadbeef"), bytes.fromhex("aabbccdd"), first=1e9)
 check(found is None and not back and len(asked) > 0, "repeater answered a query addressed to another one")
 
-check(abs(lora_airtime_ms(170, 8, 62500, 8) - 1575) < 60, f"airtime calculated wrongly: {lora_airtime_ms(170, 8, 62500, 8):.0f} ms")
+check(abs(lora_airtime_ms(170, 8, 62500, 8) - 1590) < 5 and abs(lora_airtime_ms(170, 10, 250000, 5) - 833) < 5, f"airtime calculated wrongly: {lora_airtime_ms(170, 8, 62500, 8):.0f} ms")
+def urgent_query():
+    clock = [100.0]
+    budget = Budget(5000, lambda: clock[0])
+    finder = Finder(bytes.fromhex("a1b2c3d4"), bytes(8), lambda n: 200.0, budget, first=1e9, now=lambda: clock[0], rng=random.Random(5).random)
+    finder.route(bytes.fromhex("a1c5cb4f"), bytes([0x76]), 1)
+    finder.routes["a1c5cb4f"]["ask_at"] = 1e9
+    budget.claim()
+    plain = finder.poll()
+    finder.refresh("a1c5cb4f", 0.0, False)
+    automatic = finder.poll()
+    finder.routes["a1c5cb4f"]["ask_at"] = 1e9
+    route = finder.refresh("a1c5cb4f", 0.0)
+    due = finder.due()
+    budget.claim()
+    asked = finder.poll()
+    return plain, automatic, route is not None, due, asked, finder.due()
+
+
+plain, automatic, known, due, asked, after = urgent_query()
+check(plain is None and automatic is None, "a query pushes ahead of waiting update data")
+check(known and due and asked is not None and asked[1] == bytes([0x76]) and not after, f"ask now does not go out over the route while update data waits: {asked}")
+def unanswered_route():
+    clock = [0.0]
+    finder = Finder(bytes.fromhex("a1b2c3d4"), bytes(8), lambda n: 200.0, Budget(50000, lambda: clock[0]), first=1e9, now=lambda: clock[0], rng=lambda: 1.0)
+    finder.route(bytes.fromhex("a1c5cb4f"), bytes([0x76]), 1)
+    times = []
+    while clock[0] < 4 * 3600:
+        sent = finder.poll()
+        if sent and sent[1]:
+            times.append(clock[0])
+        clock[0] += 10.0
+    return times
+
+
+times = unanswered_route()
+check(len(times) >= 8 and all(b - a <= 1800.0 + 10 for a, b in zip(times[3:], times[4:])), f"queries over a route stop after unanswered ones: {times}")
 print(f"Provider test: {failures} errors")
 sys.exit(1 if failures else 0)

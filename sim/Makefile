@@ -18,6 +18,7 @@ test: test_sha256 test_inflate test_boot test_compact test_node test_esp node_st
 	./test_esp fixture
 	$(PYTHON) test_provider.py fixture ./node_stdio
 	$(PYTHON) test_companion.py fixture
+	$(PYTHON) test_web.py fixture
 	$(PYTHON) test_versions.py
 	$(PYTHON) test_uf2.py
 

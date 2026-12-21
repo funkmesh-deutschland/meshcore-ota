@@ -20,7 +20,8 @@ ROUTE_TRIES = 3
 KEY_GAP = 45.0
 
 
-def lora_airtime_ms(length, sf, bw_hz, cr, preamble=16):
+def lora_airtime_ms(length, sf, bw_hz, cr, preamble=None):
+    preamble = preamble if preamble is not None else 32 if sf <= 8 else 16
     symbol = (1 << sf) / bw_hz * 1000.0
     low_rate = 1 if symbol > 16.0 else 0
     payload = 8 + max(math.ceil((8 * length - 4 * sf + 28 + 16) / (4 * (sf - 2 * low_rate))) * cr, 0)
@@ -47,6 +48,7 @@ class Budget:
         self.busy_ms = 0.0
         self.heard_ms = 0.0
         self.claimed_at = None
+        self.need = 0.0
 
     def claim(self):
         self.claimed_at = self.now()
@@ -65,7 +67,7 @@ class Budget:
         if self.most > self.base and self.busy_ms * 1e6 >= LOAD_BUSY_PPM * LOAD_WINDOW * 1000.0:
             self._fill()
             self.ppm = self.base
-            self.ms = min(self.ms, 2000.0)
+            self.ms = min(self.ms, max(2000.0, self.need))
             self.window_at = self.now()
             self.busy_ms = 0.0
 
@@ -79,6 +81,8 @@ class Budget:
         self.busy_ms = 0.0
 
     def take(self, cost, spare=False):
+        if cost <= 10000.0:
+            self.need = max(self.need, cost)
         self.adapt()
         self._fill()
         if cost > self.ms or (spare and self.claimed()):
@@ -240,6 +244,8 @@ class Finder:
         self.routes = {}
         self.pongs = []
         self.asked_at = now()
+        self.urgent = False
+        self.answered = None
 
     def route(self, target, path, hop_size):
         target, path = bytes(target[:4]), bytes(path)
@@ -278,11 +284,12 @@ class Finder:
             route["ask_at"] = self.now() + self.most
         fresh = key not in self.seen or any(self.seen[key].get(field) != hello[field] for field in ("hash", "hops", "node", "loader"))
         self.seen[key] = hello
+        self.answered = key
         return hello if fresh else None
 
-    def _take(self, packet, hops):
+    def _take(self, packet, hops, urgent=False):
         cost = self.airtime_ms(len(packet) + 2 + hops * 3) * (hops + 1)
-        if not self.budget.take(cost, packet[2] == MSG_QUERY and self.quiet() < self.most):
+        if not self.budget.take(cost, packet[2] == MSG_QUERY and self.quiet() < self.most and not urgent):
             return False
         if packet[2] == MSG_QUERY:
             self.asked_at = self.now()
@@ -293,6 +300,10 @@ class Finder:
 
     def quiet(self):
         return self.now() - self.asked_at
+
+    def due(self):
+        now = self.now()
+        return (self.urgent and now >= self.ask_at) or any(r.get("urgent") and now >= r["ask_at"] for r in self.routes.values())
 
     def poll(self):
         now = self.now()
@@ -308,21 +319,23 @@ class Finder:
             back = b"".join(reversed([route["path"][i:i + route["hop_size"]] for i in range(0, len(route["path"]), route["hop_size"])]))
             packet = (MAGIC + bytes([MSG_QUERY, self.sequence & 0xFF]) + self.self_id + self.key_ids[route.get("turn", 0) % len(self.key_ids)]
                       + route["target"] + bytes([route["hop_size"], route["hops"]]) + back)
-            if not self._take(packet, route["hops"]):
+            if not self._take(packet, route["hops"], route.get("urgent", False)):
                 return None
+            route["urgent"] = False
             route["turn"] = (route.get("turn", 0) + 1) % len(self.key_ids)
             if route["turn"]:
                 route["ask_at"] = now + KEY_GAP
                 return packet, route["path"], route["hop_size"]
             route["tries"] += 1
             route["interval"] = min(self.most, route["interval"] * 2)
-            route["ask_at"] = now + route["interval"] * (0.5 + 0.5 * self.rng()) if route["tries"] < ROUTE_TRIES else math.inf
+            route["ask_at"] = now + (route["interval"] if route["tries"] < ROUTE_TRIES else self.most) * (0.5 + 0.5 * self.rng())
             return packet, route["path"], route["hop_size"]
         if now < self.ask_at:
             return None
         packet = MAGIC + bytes([MSG_QUERY, self.sequence & 0xFF]) + self.self_id + self.key_ids[self.key_turn % len(self.key_ids)]
-        if not self._take(packet, 0):
+        if not self._take(packet, 0, self.urgent):
             return None
+        self.urgent = False
         self.key_turn = (self.key_turn + 1) % len(self.key_ids)
         if self.key_turn:
             self.ask_at = now + KEY_GAP
@@ -331,13 +344,16 @@ class Finder:
         self.ask_at = now + self.interval * (0.5 + 0.5 * self.rng())
         return packet, b"", 1
 
-    def refresh(self, key, within=5.0):
+    def refresh(self, key, within=5.0, urgent=True):
         route = self.routes.get(key)
         if route:
             route["tries"] = 0
+            route["urgent"] = route.get("urgent", False) or urgent
             route["ask_at"] = min(route["ask_at"], self.now() + within)
         else:
+            self.urgent = self.urgent or urgent
             self.ask_at = min(self.ask_at, self.now() + within)
+        return route
 
     def ask_again(self, within=5.0):
         self.interval = max(30.0, self.interval / 4)
@@ -400,6 +416,11 @@ class Provider:
         self.seeks = 0
         self.last_request = None
         self.peers = {}
+        self.invited = False
+
+    def invite(self):
+        self.invited = True
+        self.offer_at = min(self.offer_at, self.now() + 1.0)
 
     def _packet(self, kind, body):
         packet = MAGIC + bytes([kind, self.sequence & 0xFF]) + body
@@ -488,7 +509,7 @@ class Provider:
         if self.pongs:
             return self._packet(MSG_PONG, self.pongs[0]), ("pong",)
         loading = bool(self.repairs or any(self.wants.values()))
-        if self.now() >= self.offer_at and (not loading or (not self.hops and self.now() - self.offered_at >= self.offer_max)):
+        if self.now() >= self.offer_at and (not loading or self.invited or (not self.hops and self.now() - self.offered_at >= self.offer_max)):
             return self._packet(MSG_OFFER, self.offer_body), ("offer",)
         if not self.repairs:
             page = self._next_page()
@@ -575,6 +596,7 @@ class Provider:
         if what[0] == "pong":
             self.pongs.pop(0)
         elif what[0] == "offer":
+            self.invited = False
             self.offered_at = self.now()
             self.interval = min(self.offer_max, self.interval * 2)
             self.offer_at = self.now() + self.interval * (0.5 + 0.5 * self.rng())
