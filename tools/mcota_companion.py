@@ -31,6 +31,7 @@ RESP_STATS = 24
 SYNC_REPLIES = (7, 8, 10, 16, 17, 27)
 SETTLE = 6.0
 COMMAND_SENDS = 3
+FORWARD_GAP = 1.5
 SEND_ONCE = ("reboot", "clkreboot", "shutdown", "start ota", "erase")
 PUSH_ADVERT = 0x80
 PUSH_MSG_WAITING = 0x83
@@ -226,6 +227,7 @@ class Companion:
         self.recent = {}
         self.own = {}
         self.quiet_until = 0.0
+        self.hold = 0.0
         self.note = ""
 
     async def _wait(self, codes, timeout):
@@ -262,11 +264,14 @@ class Companion:
             self.version = device[1]
 
     async def send_raw(self, payload, path=b"", hop_size=1):
+        from mcota_provider import lora_airtime_ms
         hops = len(path) // hop_size
         head = ((hop_size - 1) << 6) | hops if hops else 0
         self.pending = [f for f in self.pending if not f or f[0] not in (RESP_OK, RESP_ERR)]
         self.own[bytes(payload)] = time.monotonic()
         await self.link.write(bytes([CMD_SEND_RAW_DATA, head]) + path + payload)
+        size = 2 + len(path) + len(payload)
+        self.hold = time.monotonic() + lora_airtime_ms(size, self.sf, self.bw, self.cr) / 1000.0 * (hops + 1) + (FORWARD_GAP if hops else 0.2)
         reply = await self._wait((RESP_OK, RESP_ERR), 8.0)
         if reply is None:
             self.last_error = "no confirmation within 8 s, the packet was probably sent anyway"
@@ -708,8 +713,8 @@ async def serve(link, packages, budget_ppm, offer_min, offer_max, report, every=
                             if known.manifest == manifest and not known.target and hello.get("node") != NODE_FETCHING:
                                 known.invite()
                     report(companion, providers, False, f"{name}: {text}")
-            sent = False
-            if finder and finder.pongs:
+            sent = time.monotonic() < companion.hold
+            if not sent and finder and finder.pongs:
                 answer = finder.poll()
                 if answer is not None:
                     if not await companion.send_raw(*answer):
