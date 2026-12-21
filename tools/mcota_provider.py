@@ -328,7 +328,7 @@ class Finder:
                 return packet, route["path"], route["hop_size"]
             route["tries"] += 1
             route["interval"] = min(self.most, route["interval"] * 2)
-            route["ask_at"] = now + route["interval"] * (0.5 + 0.5 * self.rng()) if route["tries"] < ROUTE_TRIES else math.inf
+            route["ask_at"] = now + (route["interval"] if route["tries"] < ROUTE_TRIES else self.most) * (0.5 + 0.5 * self.rng())
             return packet, route["path"], route["hop_size"]
         if now < self.ask_at:
             return None
